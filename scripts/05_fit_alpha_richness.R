@@ -1,7 +1,7 @@
 # 05  Alpha richness
 #
 # Family richness -- the number of families with biomass > 0 in the station-year's grab, counted
-# over all 160 families -- through the five models (rf_static, rf_dynamic, rf_svc, gam_static,
+# over all 156 families -- through the five models (rf_static, rf_dynamic, rf_svc, gam_static,
 # gam_dynamic), trained on 2000-2012 and predicted for 2013-2019. NOT fourth-root transformed:
 # the fourth root was chosen to fix biomass skew (17.6 -> 2.0), and richness is already
 # near-symmetric (skew 0.04, 19-51 families), so it is modelled as the count itself.

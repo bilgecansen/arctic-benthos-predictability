@@ -11,7 +11,7 @@ Everything the analysis reads is in four CSV files in `data/`. They join on `Sta
 | file | rows | contents |
 |---|---|---|
 | `dbo_env.csv` | 242 | one row per station-year: grab ID, station, year, region, position, depth, eleven environmental variables, sea ice breakup |
-| `dbo_family.csv` | 38,720 | family biomass, long format: all 160 families in the SWL family files at every station-year |
+| `dbo_family.csv` | 37,752 | family biomass, long format: all 156 families in the SWL family files at every station-year |
 | `dbo_class.csv` | 2,420 | class biomass, long format: 9 classes at every station-year, plus total biomass as class `Total` |
 | `dbo_richness.csv` | 242 | family richness per station-year |
 
@@ -38,9 +38,9 @@ The CSVs were built from the NOAA DBO benthic infauna family-level files and cla
 
 - **Station-years.** The scripts use grabs from SWL cruises at DBO 1–3 stations. Stations DBO2.7, BCL6C and UTBS2A are excluded, as are the late-starting stations SEC2–SEC8 and the years 2008 and 2010, when the nutrients are missing at most stations and only 5 and 6 of the 16 stations have every environmental variable. Grabs missing any environmental variable are dropped, which removes 2002, when the nutrients are missing at every station. There was no SWL cruise in 2009.
 - **Families and classes.** No taxon is filtered when the CSVs are built: they hold every family and class at every station-year. Which taxa are modelled is decided by the scripts (see Inclusion, under Models). Of the ten NOAA class columns, the residual `Others` bin is excluded, leaving nine classes.
-- **Family biomass** comes from the NOAA family-level files of the SWL cruises. Rows marked (X), which NOAA leaves out of its biomass totals, and fragment rows are dropped. A family renamed during 2000–2019 is merged under its latest name, so that each family has one series: for example Pholoidae into Sigalionidae, Montacutidae and Kelliidae into Lasaeidae, Scalibregmidae into Scalibregmatidae, and Haustoriidae into Pontoporeiidae.
+- **Family biomass** comes from the NOAA family-level files of the SWL cruises. Rows marked (X), which NOAA leaves out of its biomass totals, and fragment rows are dropped. A family renamed during 2000–2019 is merged under its latest name, so that each family has one series: for example Pholoidae into Sigalionidae, Montacutidae and Kelliidae into Lasaeidae, Scalibregmidae into Scalibregmatidae, and Haustoriidae into Pontoporeiidae. Four misspelled names are merged into the correct spelling (Ischyroceridae, Dorvilleidae, Sabellariidae and Enchytraeidae).
 - **Total biomass** is the NOAA `TotGC` column, the sum of all ten class columns.
-- **Family richness** is the number of families with biomass above zero in the grab, counted over all 160 families in `dbo_family.csv`.
+- **Family richness** is the number of families with biomass above zero in the grab, counted over all 156 families in `dbo_family.csv`.
 - **Ice breakup.** Daily concentration is extracted at each station. For a cruise in year *t*, the ice year runs from 1 September of *t* − 1 to 31 August of *t*. Ice breakup is the day of year after the last day of the longest continuous run of days at 15% concentration or more. Two station-years with no ice at all (SLIP1 and SLIP2 in 2018) take the station's earliest ice breakup in 2000–2019 (day 34, in 2019, the earliest in the network).
 
 ## Pipeline
