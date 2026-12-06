@@ -1,12 +1,11 @@
 # 02  Family biomass
 #
-# Fourth-root biomass of the 29 families (of 57 in data/dbo_family.csv) that meet the inclusion
+# Fourth-root biomass of the 27 families (of 160 in data/dbo_family.csv) that meet the inclusion
 # criteria, through the five models (rf_static, rf_dynamic, rf_svc, gam_static, gam_dynamic),
 # trained on 2000-2012 and predicted for 2013-2019. Forests are fitted family by family; each GAM
 # is fitted once across families with family-level smooths.
 #
-# Input   data/dbo_family.csv               each family at the stations where it meets the
-#                                           inclusion criteria, zeros kept
+# Input   data/dbo_family.csv               all 160 families at every station-year, zeros kept
 #         data/decomp_dbo_traintest.rds     from 01, via setup_env()
 #         data/dbo_env.csv                  ice breakup, via setup_env()
 # Output  data/family_biomass_preds.rds     test-block predictions: family x station-year x model

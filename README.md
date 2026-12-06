@@ -11,8 +11,8 @@ Everything the analysis reads is in four CSV files in `data/`. They join on `Sta
 | file | rows | contents |
 |---|---|---|
 | `dbo_env.csv` | 242 | one row per station-year: grab ID, station, year, region, position, depth, eleven environmental variables, sea ice breakup |
-| `dbo_family.csv` | 9,901 | family biomass, long format: 57 families at the stations where each passes the prevalence filter |
-| `dbo_class.csv` | 1,876 | class biomass, long format: 8 classes at the stations where each passes the prevalence filter, plus total biomass as class `Total` |
+| `dbo_family.csv` | 38,720 | family biomass, long format: all 160 families in the SWL family files at every station-year |
+| `dbo_class.csv` | 2,420 | class biomass, long format: 9 classes at every station-year, plus total biomass as class `Total` |
 | `dbo_richness.csv` | 242 | family richness per station-year |
 
 **`dbo_env.csv` columns.** Units follow the NOAA source workbooks.
@@ -34,17 +34,18 @@ Everything the analysis reads is in four CSV files in `data/`. They join on `Sta
 
 ### How the data were prepared
 
-The CSVs were built from the NOAA DBO benthic infauna and environmental workbooks and from the NSIDC Sea Ice Index daily sea ice concentration (G02135, 25 km grid), 1 September 1999 to 31 December 2019. The preparation code is not part of this repository.
+The CSVs were built from the NOAA DBO benthic infauna family-level files and class workbook, the NOAA environmental workbooks and the NSIDC Sea Ice Index daily sea ice concentration (G02135, 25 km grid), 1 September 1999 to 31 December 2019. The preparation code is not part of this repository.
 
 - **Station-years.** The scripts use grabs from SWL cruises at DBO 1–3 stations. Stations DBO2.7, BCL6C and UTBS2A are excluded, as are the late-starting stations SEC2–SEC8 and the years 2008 and 2010, when the nutrients are missing at most stations and only 5 and 6 of the 16 stations have every environmental variable. Grabs missing any environmental variable are dropped, which removes 2002, when the nutrients are missing at every station. There was no SWL cruise in 2009.
-- **Families and classes.** A taxon is kept at a station if it had biomass in at least 5 years there. It is kept in the data if at least 5 stations remain. Of the ten NOAA class columns, the residual `Others` bin is excluded and Echinoidea fails the filter, leaving eight classes.
+- **Families and classes.** No taxon is filtered when the CSVs are built: they hold every family and class at every station-year. Which taxa are modelled is decided by the scripts (see Inclusion, under Models). Of the ten NOAA class columns, the residual `Others` bin is excluded, leaving nine classes.
+- **Family biomass** comes from the NOAA family-level files of the SWL cruises. Rows marked (X), which NOAA leaves out of its biomass totals, and fragment rows are dropped. A family renamed during 2000–2019 is merged under its latest name, so that each family has one series: for example Pholoidae into Sigalionidae, Montacutidae and Kelliidae into Lasaeidae, Scalibregmidae into Scalibregmatidae, and Haustoriidae into Pontoporeiidae.
 - **Total biomass** is the NOAA `TotGC` column, the sum of all ten class columns.
-- **Family richness** is the number of families with biomass above zero in the grab, counted over all 226 families in the NOAA data, not only the 57 retained ones.
-- **Ice breakup.** Daily concentration is extracted at each station. For a cruise in year *t*, the ice year runs from 1 September of *t* − 1 to 31 August of *t*. Ice breakup is the day of year after the last day of the longest continuous run of days at 15% concentration or more. Two station-years with no ice at all (SLIP1 and SLIP2 in 2018) take the station's 2000–2019 median.
+- **Family richness** is the number of families with biomass above zero in the grab, counted over all 160 families in `dbo_family.csv`.
+- **Ice breakup.** Daily concentration is extracted at each station. For a cruise in year *t*, the ice year runs from 1 September of *t* − 1 to 31 August of *t*. Ice breakup is the day of year after the last day of the longest continuous run of days at 15% concentration or more. Two station-years with no ice at all (SLIP1 and SLIP2 in 2018) take the station's earliest ice breakup in 2000–2019 (day 34, in 2019, the earliest in the network).
 
 ## Pipeline
 
-Run the scripts in order from the project root. Everything except the randomization test (07) takes about a minute; 07 takes about 37 minutes on 12 cores. The repository holds only the scripts and the four input tables: every `.rds` file in `data/` and everything in `figures/` is made by the scripts.
+Run the scripts in order from the project root. The randomization test of figure 3a (07) takes about 18 minutes on 12 cores and that of figure 3b (07b) about a minute; everything else takes under a minute in all. The repository holds only the scripts and the four input tables: every `.rds` file in `data/` and everything in `figures/` is made by the scripts.
 
 ```bash
 for f in scripts/0*_*.R; do Rscript "$f"; done
@@ -55,13 +56,15 @@ for f in scripts/0*_*.R; do Rscript "$f"; done
 | `01_wrangle_dbo_decomp_traintest.R` | splits the years into training (2000–2012, 131 station-years) and test (2013–2019, 111) and decomposes each environmental variable within each block into spatial, global, regional and residual parts | `data/decomp_dbo_traintest.rds` |
 | `02_fit_family_biomass.R` | family biomass through the five models; skill in every part of the decomposition with the best model marked, and bias | `data/family_biomass_{preds,skill,bias}.rds` |
 | `03_fit_class_biomass.R` | class biomass, as 02 | `data/class_biomass_{preds,skill,bias}.rds` |
-| `04_fit_total_biomass.R` | total biomass, as 02; also the observed and predicted trajectories, and SHAP values of the dynamic random forest on the test years with its skill split by variable | `data/total_biomass_{preds,skill,bias,trajectories,shap_rf_dynamic,shap_attribution}.rds` |
-| `05_fit_alpha_richness.R` | family richness, as 04; also the four parts of every test row, observed and predicted, for figure 2 | `data/alpha_richness_{preds,skill,bias,trajectories,parts,shap_rf_dynamic,shap_attribution}.rds` |
-| `07_randomization_test.R` | tests every value in figure 3 against its winning model (read from the skill tables) refitted on training data with the response shuffled (1000 shuffles, all cores) | `data/randomization_test.rds` |
-| `08_plot_figures.R` | draws figures 1–6 and supplementary figures S1–S3 from the saved tables; computes nothing | `figures/fig1`–`fig6`, `figures/figS1`–`figS3` (`.png`, `.pdf`) |
-| `functions.R` | the models and every calculation behind the figures (skill, best model, bias, trajectories, SHAP attribution), shared by scripts 02–05 and 07; sourced, not run on its own | — |
+| `04_fit_total_biomass.R` | total biomass, as 02; also the observed and predicted trajectories, and SHAP values of the dynamic and the static random forest on the test years, with their skill split by variable (the SHAP values themselves are saved for the dynamic forest only) | `data/total_biomass_{preds,skill,bias,trajectories}.rds`, `data/total_biomass_shap_rf_dynamic.rds`, `data/total_biomass_shap_attribution_{rf_dynamic,rf_static}.rds` |
+| `05_fit_alpha_richness.R` | family richness, as 02 | `data/alpha_richness_{preds,skill,bias}.rds` |
+| `06_fit_total_biomass_calibrated.R` | total biomass with refined predictors: the five models of 04 with integrated chl a, silt and clay, bottom temperature and silicate removed from every model; a separate line of analysis, drawn only in figure 3b | `data/total_biomass_calibrated_{preds,skill,bias}.rds` |
+| `07_randomization_test.R` | tests the values of figure 3a that are above zero against their winning model (read from the skill tables) refitted on training data with the response shuffled (1000 shuffles, all cores) | `data/randomization_test.rds` |
+| `07b_randomization_test_calibrated.R` | the same test for figure 3b: every model and part above zero, refitted with the calibrated predictors on training data with the response shuffled (1000 shuffles, all cores) | `data/randomization_test_calibrated.rds` |
+| `08_plot_figures.R` | draws figures 1–6 from the saved tables; computes nothing, except the made-up example of figure 2 | `figures/fig1`–`fig6` (`.png`, `.pdf`) |
+| `functions.R` | the models and every calculation behind the figures (skill, best model, bias, trajectories, SHAP attribution, the made-up example of figure 2), shared by scripts 02–08; sourced, not run on its own | — |
 
-`08_plot_figures.R` can draw a subset: `Rscript scripts/08_plot_figures.R 2 S1` draws figures 2 and S1.
+`08_plot_figures.R` can draw a subset: `Rscript scripts/08_plot_figures.R 2 4` draws figures 2 and 4.
 
 ### Models
 
@@ -78,23 +81,33 @@ The five models differ only in how the environment enters:
 - **Shared terms.** Every model includes depth, and the forests also include latitude and longitude.
 - **Phosphate** is excluded from all models.
 - **Fitting.** Forests are fitted taxon by taxon. Each GAM is fitted once across taxa, with taxon-level smooths.
+- **Inclusion.** This is the only filter on taxa, and the training data are chosen from the training years alone. A taxon is trained at the stations where it had biomass in at least 5 of the 9 training years, and modelled if there are at least 10 such stations. It is scored at those stations where it also had biomass in at least 5 of the 7 test years, if there are at least 5 of them.
 - **Skill.** Skill on the test years is split into four parts: spatial distribution, global trajectory, regional trajectory and station trajectory.
-- **Randomization test.** Each value in figure 3 is compared with the same model trained on data whose response has been shuffled among the training rows within each taxon, which breaks the link with the environment. The one-sided p value is the share of 1000 shuffles whose skill reaches the observed value.
+- **Randomization test.** Each value in figure 3 that is above zero is compared with the same model trained on data whose response has been shuffled among the training rows within each taxon, across stations and years together, which breaks the link with the environment. Values at or below zero are not tested. The one-sided p value is the share of 1000 shuffles whose skill reaches the observed value.
 
 ### Figures
 
 | figure | content |
 |---|---|
 | 1 | study area: stations and regions |
-| 2 | decomposing prediction skill, step by step: how the observations are split into the spatial distribution and the global, regional and station trajectories, and how each part of the predictions is compared with the same part of the observations (family richness, GAM dynamic) |
-| 3 | prediction skill by part of the decomposition, best model per cell; cells not significant in the randomization test are faded |
-| 4 | spatial distribution, observed vs predicted (total biomass and family richness) |
-| 5 | trajectories, best model per panel from figure 3: global trajectory of family richness, DBO 1 and DBO 2 regional trajectories of total biomass; observed in every year, predicted in the test years |
-| 6 | total biomass: SHAP attribution of the dynamic random forest's prediction skill to each variable, in the spatial distribution and the global and regional trajectories, and of its bias |
-| S1 | bias of each model, as a percentage of the observed mean (supplementary) |
-| S2 | total biomass: prediction skill of all five models in every part of the decomposition; axis cut at −0.2 (supplementary) |
-| S3 | family richness: as figure 6 (supplementary) |
+| 2 | decomposing prediction skill, step by step, on a made-up example rather than data (nine stations, three per region, seven years; `toy_example()` in `functions.R`): how the observations are split into the spatial distribution and the global, regional and station trajectories, and how each part of the predictions is compared with the same part of the observations |
+| 3 | prediction skill by part of the decomposition, in two rows. a: every response, best model per cell. b: potential prediction skill of total biomass with refined predictors, all five models, with integrated chl a, silt and clay, bottom temperature and silicate removed (script 06); axis cut at −0.2. In both rows only values significant in the randomization test (07 for a, 07b for b) are drawn at full strength; values not significant, and values at or below zero, which are not tested, are faded |
+| 4 | top: spatial distribution, observed against predicted station means, of total biomass and family richness, best model per panel from figure 3a; bottom: bias of each model for all four responses, as a percentage of the observed mean |
+| 5 | total biomass trajectories, best model per panel from figure 3a: global trajectory and the DBO 1 and DBO 2 regional trajectories; observed in every year, predicted in the test years |
+| 6 | total biomass: SHAP attribution of the prediction skill of the dynamic and the static random forest to each variable, in the spatial distribution, the global trajectory and the DBO 1, DBO 2 and DBO 3 regional trajectories, and of their bias; the two forests share each row (static as the wide bar, dynamic as the narrow bar inside it) |
 
 ## Requirements
 
-R with the packages `tidyverse`, `ranger`, `mgcv`, `treeshap`, `sf`, `rnaturalearth`, `rnaturalearthdata` and `patchwork`.
+R with the packages `tidyverse`, `ranger`, `mgcv`, `treeshap`, `sf`, `rnaturalearth`, `rnaturalearthdata`, `patchwork` and `ggrepel`. The results were produced with R 4.5.2 and these versions:
+
+| package | version |
+|---|---|
+| tidyverse | 2.0.0 |
+| ranger | 0.18.0 |
+| mgcv | 1.9.4 |
+| treeshap | 0.4.0 |
+| sf | 1.1.0 |
+| rnaturalearth | 1.2.0 |
+| rnaturalearthdata | 1.0.0 |
+| patchwork | 1.3.2 |
+| ggrepel | 0.9.6 |

@@ -11,8 +11,12 @@
 #         data/total_biomass_skill.rds         skill per model and part, with the best model
 #         data/total_biomass_bias.rds          bias per model
 #         data/total_biomass_trajectories.rds  observed and predicted trajectories per model (fig5)
-#         data/total_biomass_shap_rf_dynamic.rds   TreeSHAP values of rf_dynamic, test block
-#         data/total_biomass_shap_attribution.rds  rf_dynamic's skill split by variable (fig6)
+#         data/total_biomass_shap_rf_dynamic.rds             TreeSHAP values of rf_dynamic,
+#                                                            test block
+#         data/total_biomass_shap_attribution_rf_dynamic.rds rf_dynamic's skill split by
+#                                                            variable (fig6)
+#         data/total_biomass_shap_attribution_rf_static.rds  rf_static's skill split by
+#                                                            variable (fig6)
 #
 # Models, inclusion criteria and skill are defined in scripts/functions.R.
 
@@ -39,10 +43,17 @@ save_result(
   "trajectories"
 )
 
-sh <- shap_rf_dynamic(d, col = "biomass", resp = fourth, E = E)
+sh <- shap_rf(d, col = "biomass", resp = fourth, E = E, model = "rf_dynamic")
 save_result(sh, "total_biomass", "shap_rf_dynamic")
 save_result(
   shap_attribution(sh, res$preds),
   "total_biomass",
-  "shap_attribution"
+  "shap_attribution_rf_dynamic"
+)
+
+sh <- shap_rf(d, col = "biomass", resp = fourth, E = E, model = "rf_static")
+save_result(
+  shap_attribution(sh, res$preds),
+  "total_biomass",
+  "shap_attribution_rf_static"
 )

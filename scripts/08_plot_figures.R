@@ -1,41 +1,29 @@
-# Paper figures 1-6 and supplementary figures S1-S3, all in one script.
+# Paper figures 1-6, all in one script.
 #
-#   fig1   study area map                                  (formerly scripts/plot_dbo_map.R)
-#   fig2   decomposing prediction skill, as a recipe       (family richness, GAM dynamic)
-#   fig3   skill by decomposition part, best model         (formerly scripts/plot_dbo_main.R)
-#   fig4   spatial distribution, observed vs predicted     (total biomass, family richness)
-#   fig5   trajectory predictions, best model per panel    (family richness Global; total
-#                                                           biomass DBO 1 and DBO 2)
-#   figS1  bias, percent of the observed mean (supplementary; formerly scripts/plot_dbo_bias.R)
-#   figS2  total biomass, skill of all five models per fig3 cell (supplementary)
-#   fig6   SHAP attribution of RF dynamic's skill and bias, total biomass
-#   figS3  SHAP attribution of RF dynamic's skill and bias, family richness (supplementary)
-#
-# 2026-12-01: figures renumbered. The bias figure became supplementary figS1. The former fig5
-# (total biomass trajectories) and fig6 (family richness) were merged into fig4, and the former
-# fig7 and fig8 (GDM spatial and temporal) into fig5. Later the same day community turnover was
-# archived: fig5 is now archive/scripts/plot_beta_richness.R, fitted by
-# archive/scripts/06_fit_beta_richness.R.
-#
-# 2026-12-02: the methods figure explaining the decomposition as a recipe became fig2; the former
-# fig2, fig3 and fig4 became fig3, fig4 and fig5. Then the SHAP attribution for total biomass
-# (figS3) became fig6, and the one for family richness (figS4) became figS3.
-#
-# SHAP attribution and the post-hoc calibrated models were removed from the analysis on
-# 2026-11-30. Their code is in archive/scripts (plot_dyn_shap.R, plot_dyn_trajectory.R,
-# plot_richness_shap_calibrated.R) and their figures in archive/figures.
+#   fig1   study area map
+#   fig2   decomposing prediction skill, as a recipe       (a made-up example, not data)
+#   fig3   skill by decomposition part: a, best model per cell; b, total biomass with refined
+#          predictors (all five models; script 06)
+#   fig4   spatial distribution, observed vs predicted     (total biomass, family richness),
+#          and the bias of every model                     (all four responses)
+#   fig5   trajectory predictions, best model per panel    (total biomass: Global, DBO 1,
+#                                                           DBO 2)
+#   fig6   SHAP attribution of skill and bias, RF dynamic  (total biomass)
+#          and RF static in one figure
 #
 # Run from the project root. With no arguments every figure is drawn; arguments pick a subset:
-#   Rscript scripts/08_plot_figures.R          # all nine
-#   Rscript scripts/08_plot_figures.R 2 S1     # fig2 and figS1 only
+#   Rscript scripts/08_plot_figures.R          # all six
+#   Rscript scripts/08_plot_figures.R 2 4      # fig2 and fig4 only
 #
 # Each figure runs in its own local() scope, so no name leaks from one section to the next.
 # NOTHING IS FITTED OR SCORED HERE: every number a figure shows is read from a saved table. The
-# only calculations are what a plot needs (yearly and regional means for fig2, station means for
-# fig4, axis limits). Inputs are data/dbo_env.csv (fig1) and the tables written by scripts 02-05
-# and 07: each response's predictions, skill (with the best model per part), bias, trajectories,
-# row-level parts and SHAP attribution, and the randomization test. The calculations are in
-# scripts/functions.R.
+# only calculations are what a plot needs (yearly and regional means for fig2, axis limits). The
+# one exception is fig2, a made-up example, which is built when it is drawn by toy_example() in
+# functions.R.
+# Inputs are data/dbo_env.csv (fig1) and the tables written by scripts 02-07b: each response's
+# predictions, skill (with the best model per part), bias, trajectories and SHAP
+# attribution, the calibrated total biomass skill (06), and the two randomization tests. The
+# calculations are in scripts/functions.R.
 #
 # Goldfinch palette throughout: the gold ramp #E09A42 / #A26F30 / #68481F (CIE L* 69/51/33),
 # off-white #F2F0EF, brown #977F5C, black ink. Family richness, a different response from the
@@ -49,14 +37,14 @@ suppressMessages({
 })
 
 args <- commandArgs(trailingOnly = TRUE)
-ALL <- c("1", "2", "3", "4", "5", "6", "S1", "S2", "S3")
+ALL <- c("1", "2", "3", "4", "5", "6")
 FIGS <- if (length(args)) {
   toupper(sub("^fig", "", args, ignore.case = TRUE))
 } else {
   ALL
 }
 if (!all(FIGS %in% ALL)) {
-  stop("figures must be among 1-6 and S1-S3")
+  stop("figures must be among 1-6")
 }
 want <- function(...) any(as.character(c(...)) %in% FIGS)
 
@@ -70,8 +58,8 @@ RESPONSES <- c(
   total = "total_biomass",
   richness = "alpha_richness"
 )
-read_table <- function(what, names = RESPONSES) {
-  map_dfr(names, ~ readRDS(sprintf("data/%s_%s.rds", .x, what)))
+read_table <- function(what) {
+  map_dfr(RESPONSES, ~ readRDS(sprintf("data/%s_%s.rds", .x, what)))
 }
 
 # Goldfinch palette: one gold ramp, gold darkened toward black in sRGB to CIE lightness
@@ -106,14 +94,21 @@ rung_labels <- function(skill) {
   out
 }
 
-# the best model of every fig3 cell, with its randomization-test p; stops if 07 tested other
-# winners than the skill tables now mark
+# the best model of every fig3a cell, with its randomization-test p (NA where 07 does not test:
+# cells at or below zero); stops if 07 tested other cells or other winners than the skill tables
+# now mark
 read_best <- function() {
   rt <- readRDS("data/randomization_test.rds")
   best <- read_table("skill") %>%
     filter(best) %>%
     left_join(select(rt, rung, part, rt_model = model, p), by = c("rung", "part"))
-  stopifnot(nrow(best) == 24, !anyNA(best$p), all(best$model == best$rt_model))
+  tested <- best$skill > 0
+  stopifnot(
+    nrow(best) == 24,
+    nrow(rt) == sum(tested),
+    !anyNA(best$p[tested]),
+    all(best$model[tested] == best$rt_model[tested])
+  )
   best
 }
 
@@ -379,69 +374,57 @@ if (want(1)) {
 # fig2  Decomposing prediction skill: the method as a recipe
 # ==============================================================================================
 #
-# A methods figure. It explains how prediction skill is decomposed, on one series: family
-# richness, GAM dynamic, the 2013-2019 test block. GAM dynamic is used because it predicts some
-# parts well (spatial distribution, global trajectory) and others poorly (regional and station
-# trajectories), so the reader sees both.
+# A methods figure. It explains how prediction skill is decomposed, ON A MADE-UP EXAMPLE, NOT
+# DATA: nine stations, three in each of three regions, over seven years (toy_example() in
+# functions.R). The made-up predictions recover each part to a different degree, so the reader
+# sees parts predicted well and parts predicted poorly.
 #
 # One row per step, read top to bottom:
-#   1  observed richness; remove the grand mean (the level, whose gap is the bias)
+#   1  the observations; remove the grand mean (the level, whose gap is the bias)
 #   2  average each station over its years: the spatial distribution
 #   3  remove the station means, then average all stations in each year: the global trajectory
 #   4  remove the global trajectory, then average each region in each year: the regional
 #      trajectory
 #   5  the spatiotemporal residuals at the station level: the station trajectory
 #
-# Left column, decomposing the observations: 6 of the 16 stations (two per region) as thin lines,
-# and what the step produces as thicker, slightly transparent lines. Right column, decomposed
-# observations vs decomposed predictions, with the prediction error shaded. With complete data
-# the averages are exactly the sequential least-squares projections of four_parts(); here one
-# station (SLIP1) misses a year, and the parts drawn are the projections.
+# Left column, decomposing the observations: the nine stations as thin lines, and what the step
+# produces as thicker, slightly transparent lines. Right column, decomposed observations vs
+# decomposed predictions, with the prediction error shaded. The example is complete (every station
+# in every year), so the averages drawn are exactly the sequential least-squares projections of
+# four_parts().
 #
-# Every number is read from a saved table: the four parts of every row
-# (data/alpha_richness_parts.rds, parts_of_rows() in functions.R), the skill and the bias, all
-# from 05. The yearly and regional means drawn are averages of those parts.
+# The parts, skill and bias come from toy_example(), which uses the analysis's own four_parts()
+# and part_ss(). The yearly and regional means drawn are averages of those parts.
 #
 # Output: figures/fig2.{png,pdf}
 
 if (want(2)) {
   invisible(local({
-    COLR <- c("DBO 1" = "#E09A42", "DBO 2" = "#A26F30", "DBO 3" = "#68481F") # as fig1
+    COLR <- c("Region 1" = "#E09A42", "Region 2" = "#A26F30", "Region 3" = "#68481F") # as fig1
     OBS <- "#3B2A14" # observed: near-black brown
     PRD <- "#E09A42" # predicted: gold
     GAP <- "#E9D9BF" # the prediction error between them
-    MODEL <- "gam_dynamic"
-    SHOW <- c("SLIP3", "SLIP5", "UTBS2", "UTBS4", "UTN2", "UTN7") # two stations per region
-    ONE <- "UTN2" # the station shown for the station trajectory
+    ONE <- "S1" # the station shown for the station trajectory
 
-    r <- readRDS("data/alpha_richness_parts.rds") %>%
-      filter(model == MODEL) %>%
-      transmute(
-        stn,
-        region = paste("DBO", DBOreg),
-        year,
-        y,
-        p,
-        od = y_spatial,
-        og = y_global,
-        or = y_regional,
-        os = y_station,
-        pd = p_spatial,
-        pg = p_global,
-        pr = p_regional,
-        ps = p_station,
+    # the made-up example: its parts, the skill of each part and the bias
+    source("scripts/functions.R", local = TRUE)
+    ex <- toy_example()
+    sk <- ex$skill
+    r <- ex$rows %>%
+      mutate(
+        region = paste("Region", reg),
         anom1 = y - mean(y) - od, # after removing station means
         anom2 = anom1 - og # after removing the global trajectory
       )
-    sh <- filter(r, stn %in% SHOW)
-
-    sk <- read_table("skill", RESPONSES["richness"]) %>% filter(model == MODEL)
-    sk <- setNames(sk$skill, sk$part)
-    bias <- read_table("bias", RESPONSES["richness"]) %>% filter(model == MODEL)
+    sh <- r # every station is drawn
 
     # ---- look -------------------------------------------------------------------
     TXT <- 3.2 # annotation text size (mm)
-    YR <- scale_x_continuous(breaks = c(2013, 2019), expand = expansion(mult = 0.04))
+    YR <- scale_x_continuous(
+      breaks = c(1, 7),
+      labels = c("year 1", "year 7"),
+      expand = expansion(mult = 0.04)
+    )
     theme_ill <- theme_void(base_size = 9.5) +
       theme(
         axis.line.x = element_line(colour = "grey70", linewidth = 0.3),
@@ -466,7 +449,7 @@ if (want(2)) {
       geom_line(linewidth = 0.5) +
       annotate(
         "text",
-        x = 2019.3,
+        x = 7.3,
         y = gm,
         label = "grand\nmean",
         hjust = 0,
@@ -476,8 +459,8 @@ if (want(2)) {
       ) +
       scale_colour_manual(values = COLR) +
       YR +
-      coord_cartesian(xlim = c(2013, 2020.4), clip = "off") +
-      labs(title = "1  Observed richness", subtitle = "Remove the grand mean\n") +
+      coord_cartesian(xlim = c(1, 8.4), clip = "off") +
+      labs(title = "1  Observations", subtitle = "Remove the grand mean\n") +
       theme_ill
 
     L2 <- ggplot(sh, aes(year, y - gm, group = stn, colour = region)) +
@@ -492,6 +475,7 @@ if (want(2)) {
       ) +
       theme_ill
 
+    # yearly means of the global part, observed and predicted
     glob <- r %>%
       group_by(year) %>%
       summarise(og = mean(og), pg = mean(pg), .groups = "drop")
@@ -513,6 +497,7 @@ if (want(2)) {
       ) +
       theme_ill
 
+    # yearly means of each region's regional part, observed and predicted
     reg <- r %>%
       group_by(region, year) %>%
       summarise(or = mean(or), pr = mean(pr), .groups = "drop")
@@ -545,24 +530,29 @@ if (want(2)) {
 
     # ---- right: comparing decomposed observations and decomposed predictions -------
     pm <- mean(r$p)
+    pad <- 0.08 * diff(range(r$y)) # room above and below the two means
     R1 <- ggplot() +
       annotate("rect", xmin = 0, xmax = 1, ymin = pm, ymax = gm, fill = GAP) +
       annotate("segment", x = 0, xend = 1, y = gm, yend = gm, colour = OBS, linewidth = 1.2) +
       annotate("segment", x = 0, xend = 1, y = pm, yend = pm, colour = PRD, linewidth = 1.2) +
       annotate("text", x = 1.04, y = gm, label = "observed mean", hjust = 0, size = TXT, colour = OBS) +
       annotate("text", x = 1.04, y = pm, label = "predicted mean", hjust = 0, size = TXT, colour = PRD) +
-      coord_cartesian(xlim = c(0, 1.65), ylim = c(pm - 2.5, gm + 2.5)) +
+      coord_cartesian(xlim = c(0, 1.65), ylim = c(min(pm, gm) - pad, max(pm, gm) + pad)) +
       labs(
-        title = sprintf("Bias  %+.0f%% of the observed mean", bias$pct),
+        title = sprintf("Bias  %+.0f%% of the observed mean", ex$bias),
         subtitle = "The difference between the two means\n"
       ) +
       theme_ill +
       theme(axis.line.x = element_blank(), axis.text.x = element_blank())
 
+    # one point per station. The parts are constant within a station up to rounding noise in the
+    # last digits, so they are averaged rather than taken with distinct()
     ab <- r %>%
-      distinct(stn, region, od, pd) %>%
+      group_by(stn, region) %>%
+      summarise(od = mean(od), pd = mean(pd), .groups = "drop") %>%
       arrange(od) %>%
       mutate(i = row_number())
+    stopifnot(nrow(ab) == 9)
     R2 <- ggplot(ab, aes(i)) +
       zero +
       geom_segment(aes(xend = i, y = od, yend = pd), colour = GAP, linewidth = 2.2) +
@@ -570,7 +560,7 @@ if (want(2)) {
       geom_point(aes(y = pd), colour = PRD, size = 1.8) +
       labs(
         title = sprintf("Spatial distribution  prediction skill %+.2f", sk[["ab"]]),
-        subtitle = "Station means, all 16 stations,\nordered by the observed"
+        subtitle = "Station means, all nine stations,\nordered by the observed"
       ) +
       theme_ill +
       theme(axis.line.x = element_blank(), axis.text.x = element_blank())
@@ -656,7 +646,7 @@ if (want(2)) {
         "text",
         x = 0,
         y = -0.87,
-        label = "(6 of 16 stations drawn; colours are the regions)",
+        label = "(nine stations, three per region; colours are the regions)",
         hjust = 0,
         size = TXT * 0.95,
         colour = "grey25"
@@ -722,15 +712,15 @@ if (want(2)) {
 }
 
 # ==============================================================================================
-# fig3  Skill by decomposition part, best model per cell
+# fig3  Skill by decomposition part: best model per cell (a), refined predictors (b)
 # ==============================================================================================
 #
-# Main figure for the manuscript.
+# Main figure for the manuscript. Two rows, a and b, with the same three panels.
 #
-# For each cell -- one component, one region or aggregate, one series -- this reports the skill
-# of the BEST-PERFORMING model among the five fitted by scripts 02-05: three random
-# forests (static, dynamic, decomposed + Lat/Long) and two hierarchical GAMs (static, dynamic).
-# Which model wins varies by cell.
+# ROW a. For each cell -- one component, one region or aggregate, one series -- this reports the
+# skill of the BEST-PERFORMING model among the five fitted by scripts 02-05: three random forests
+# (static, dynamic, decomposed + Lat/Long) and two hierarchical GAMs (static, dynamic). Which
+# model wins varies by cell.
 #
 # FOUR SERIES: the three biomass rungs (family / class / total) and family richness. Richness
 # is a different response, not a fourth aggregation rung, so it takes black, off the gold ramp:
@@ -744,13 +734,13 @@ if (want(2)) {
 # NO OFF-SCALE CUT-OFF. Every point is drawn at its true value. The axis runs from -0.15, or the
 # next 0.05 below the lowest cell if that is lower, to the next 0.05 above the highest.
 #
-# Reads the skill tables of scripts 02-05, where the best model of each part is marked, and the
-# randomization test of 07.
+# Row a reads the skill tables of scripts 02-05, where the best model of each part is marked,
+# and the randomization test of 07.
 #
 # Every part is a piece of the same four-way decomposition (station -> year -> region:year ->
 # residual; four_parts() in functions.R).
 #
-# ONE FIGURE, three panels:
+# THREE PANELS in each row:
 #
 #   Spatial distribution          the station effect, pooled over the whole network.
 #   Global and regional           the network-wide year effect (leftmost), then each
@@ -764,31 +754,34 @@ if (want(2)) {
 #
 # WHAT THIS FIGURE DOES NOT SHOW is the level itself. Every component is a deviation from a
 # taxon's grand mean, so a model that is uniformly too low scores the same as one that is
-# not. That piece is figures/figS1.png, and the two together account for the whole of
+# not. That piece is the bias row of fig4, and the two together account for the whole of
 # the squared error:
 #
 #   SSE_total = n * bias^2 + SSE_spatial + SSE_global + SSE_regional + SSE_station
 #
 # TRAIN/TEST ONLY. LOSO has been retired from the workflow.
 #
-# SIGNIFICANCE. Each cell's value was tested by scripts/07_randomization_test.R against its
-# winning model refitted on training data with the response shuffled (1000 shuffles). Cells with
-# p < 0.05 are drawn at full strength, the rest faded. The fading has no legend; the caption
-# explains it. The winners 07 tested must be the winners the skill tables mark (read_best()).
+# SIGNIFICANCE (row a). scripts/07_randomization_test.R tests each cell with skill above zero
+# against its winning model refitted on training data whose response was shuffled among the
+# training rows of each taxon (1000 shuffles). Only cells with p < 0.05 are drawn at full
+# strength. Everything else is faded: the cells that are not significant and the cells at or below
+# zero, which are not tested. The fading has no legend; the caption explains it. The winners 07
+# tested must be the winners the skill tables mark (read_best()).
+#
+# ROW b. Total biomass with refined predictors: the five models of 04 with four variables
+# removed (06). Every model rather than only the best, in total biomass's colour, with shape the
+# model. THE AXIS IS CUT at CUT (-0.2): a model below it is drawn at the cut, its stem broken
+# just above the cut (a gap with a break mark), and its true value printed beneath. 07b tests
+# every value above zero against the same model refitted on training data whose response was
+# shuffled (1000 shuffles), as 07 does for row a; values with p < 0.05 are drawn at full
+# strength and the rest, and every value at or below zero (not tested), are faded. Reads the
+# skill table of 06 and the randomization test of 07b.
 #
 # Output: figures/fig3.{png,pdf}
 
 if (want(3)) {
   invisible(local({
-    PT <- 3.6
-    FLOOR <- -0.15
-    RUNG_LAB <- rung_labels(read_table("skill"))
-    COLS <- setNames(as.character(PAL[names(RUNG_LAB)]), RUNG_LAB)
-    SIGLAB <- c("p < 0.05", "not significant")
-    best <- read_best() %>%
-      mutate(sig = factor(ifelse(p < 0.05, SIGLAB[1], SIGLAB[2]), SIGLAB))
-
-    # ---- assemble ---------------------------------------------------------------------------
+    GROUND <- "#F2F0EF" # the ground under negative skill
     LAB <- c(
       ab = "All regions",
       tr_global = "Global",
@@ -801,91 +794,22 @@ if (want(3)) {
     # regions. free_x drops the unused levels in each panel, so the single-category panels show
     # just "All regions" and "Global" sits leftmost in the trajectory panel.
     XLEV <- c("All regions", "Global", "DBO 1", "DBO 2", "DBO 3")
-    PANEL <- list(
-      # panel letters lead the title; the indent lines the second row up under the first word
-      ab = list(lev = "ab", title = "a  Spatial\n    distribution"),
-      tr = list(
-        lev = c("tr_global", "tr_1", "tr_2", "tr_3"),
-        title = "b  Global and regional trajectory"
-      ),
-      st = list(lev = "st", title = "c  Station\n    trajectory")
+    # the panel titles, the same in both rows
+    TTL <- c(
+      ab = "Spatial\ndistribution",
+      tr = "Global and regional trajectory",
+      st = "Station\ntrajectory"
     )
-
-    dodge <- position_dodge(width = 0.68, preserve = "single")
-
-    # facet_grid with a single row: scales = "free_x" gives each panel its own categories and
-    # space = "free_x" makes panel width proportional to how many it has
-    make_fig <- function(keys, stem, width) {
-      lev <- unlist(map(PANEL[keys], "lev"))
-      ttl <- map_chr(PANEL[keys], "title")
-      d <- best %>%
-        filter(part %in% lev) %>%
-        mutate(
-          panel = factor(ttl[str_sub(part, 1, 2)], ttl),
-          x = factor(LAB[part], XLEV),
-          rung = factor(RUNG_LAB[rung], RUNG_LAB),
-          mshape = factor(MLAB[model], MLAB)
-        )
-      stopifnot(!any(is.na(d$panel)), !any(is.na(d$x)), !any(is.na(d$rung)))
-
-      # the axis follows the data to the next 0.05 at both ends, never above -0.15 at the bottom
-      TOP <- ceiling(max(d$skill) * 20) / 20
-      BOT <- min(FLOOR, floor(min(d$skill) * 20) / 20)
-      g <- ggplot(
-        d,
-        aes(x, skill, colour = rung, group = rung, shape = mshape, alpha = sig)
-      ) +
-        # negative skill (worse than the observed mean) sits on a light grey ground
-        annotate(
-          "rect",
-          xmin = -Inf,
-          xmax = Inf,
-          ymin = -Inf,
-          ymax = 0,
-          fill = "#F2F0EF",
-          colour = NA
-        ) +
-        geom_hline(yintercept = 0, colour = "black", linewidth = 0.45) +
-        geom_linerange(
-          aes(ymin = 0, ymax = skill),
-          position = dodge,
-          linewidth = 1.1,
-          show.legend = FALSE
-        ) +
-        geom_point(size = PT, position = dodge) +
-        facet_grid(. ~ panel, scales = "free_x", space = "free_x") +
-        scale_colour_manual(values = COLS, name = NULL) +
-        scale_shape_manual(
-          values = setNames(as.integer(MSHAPE), MLAB),
-          name = "Best model"
-        ) +
-        scale_alpha_manual(
-          values = setNames(c(1, 0.28), SIGLAB),
-          name = "Randomization test",
-          drop = FALSE
-        ) +
+    # what the two rows share: panels, axis, legend and type
+    look <- function(title) {
+      list(
+        facet_grid(. ~ panel, scales = "free_x", space = "free_x"),
+        scale_shape_manual(values = setNames(as.integer(MSHAPE), MLAB), name = "Model"),
         scale_y_continuous(breaks = seq(-1, 1, 0.1), labels = function(z) {
           sprintf("%.1f", z)
-        }) +
-        coord_cartesian(ylim = c(BOT, TOP)) +
-        # the series legend sits inside panel b, in the empty space above DBO 2 and DBO 3; the
-        # model legend runs as one row beneath the panels
-        guides(
-          colour = guide_legend(
-            override.aes = list(size = 3.4, shape = 16),
-            order = 1,
-            position = "inside",
-            ncol = 1
-          ),
-          shape = guide_legend(
-            override.aes = list(colour = "black", size = 2.6, alpha = 1),
-            order = 2,
-            nrow = 1
-          ),
-          alpha = "none"
-        ) +
-        labs(x = NULL, y = "Skill  (1 - SSE / SS)") +
-        theme_bw(base_size = 10) +
+        }),
+        labs(x = NULL, y = "Skill  (1 - SSE / SS)", title = title),
+        theme_bw(base_size = 10),
         theme(
           panel.grid.minor = element_blank(),
           panel.grid.major.x = element_blank(),
@@ -900,56 +824,206 @@ if (want(3)) {
           ),
           axis.text.y = element_text(size = 8),
           axis.text.x = element_text(size = 8, colour = "grey15"),
-          legend.position = "bottom",
-          legend.box = "vertical",
-          legend.spacing.y = unit(0.6, "mm"),
-          legend.position.inside = c(0.80, 0.97),
-          legend.justification.inside = c(1, 1),
-          legend.background = element_rect(
-            fill = alpha("white", 0.9),
-            colour = NA
-          ),
           legend.key.size = unit(3.8, "mm"),
           legend.margin = margin(0, 0, 0, 0),
           legend.text = element_text(size = 8),
-          legend.title = element_text(size = 8.5)
+          legend.title = element_text(size = 8.5),
+          plot.title = element_text(size = 10.5, face = "bold"),
+          plot.title.position = "plot"
         )
-
-      ggsave(
-        sprintf("figures/%s.png", stem),
-        g,
-        width = width,
-        height = 105,
-        units = "mm",
-        dpi = 300
-      )
-      ggsave(
-        sprintf("figures/%s.pdf", stem),
-        g,
-        width = width,
-        height = 105,
-        units = "mm"
       )
     }
+    # ---- row a: every response, best model per cell ---------------------------------------
+    top <- local({
+      PT <- 3.6
+      FLOOR <- -0.15
+      RUNG_LAB <- rung_labels(read_table("skill"))
+      COLS <- setNames(as.character(PAL[names(RUNG_LAB)]), RUNG_LAB)
+      SIGLAB <- c("p < 0.05", "not significant or not tested")
+      d <- read_best() %>%
+        mutate(
+          sig = factor(ifelse(!is.na(p) & p < 0.05, SIGLAB[1], SIGLAB[2]), SIGLAB),
+          panel = factor(TTL[str_sub(part, 1, 2)], TTL),
+          x = factor(LAB[part], XLEV),
+          rung = factor(RUNG_LAB[rung], RUNG_LAB),
+          mshape = factor(MLAB[model], MLAB)
+        )
+      stopifnot(!any(is.na(d$panel)), !any(is.na(d$x)), !any(is.na(d$rung)))
 
-    make_fig(c("ab", "tr", "st"), "fig3", 175)
+      # the axis follows the data to the next 0.05 at both ends, never above -0.15 at the bottom
+      TOP <- ceiling(max(d$skill) * 20) / 20
+      BOT <- min(FLOOR, floor(min(d$skill) * 20) / 20)
+      dodge <- position_dodge(width = 0.68, preserve = "single")
+      ggplot(d, aes(x, skill, colour = rung, group = rung, shape = mshape, alpha = sig)) +
+        # negative skill (worse than the observed mean) sits on a light grey ground
+        annotate(
+          "rect",
+          xmin = -Inf,
+          xmax = Inf,
+          ymin = -Inf,
+          ymax = 0,
+          fill = GROUND,
+          colour = NA
+        ) +
+        geom_hline(yintercept = 0, colour = "black", linewidth = 0.45) +
+        geom_linerange(
+          aes(ymin = 0, ymax = skill),
+          position = dodge,
+          linewidth = 1.1,
+          show.legend = FALSE
+        ) +
+        geom_point(size = PT, position = dodge) +
+        scale_colour_manual(values = COLS, name = NULL) +
+        scale_alpha_manual(values = setNames(c(1, 0.28), SIGLAB), guide = "none") +
+        coord_cartesian(ylim = c(BOT, TOP)) +
+        # the series legend sits inside the trajectory panel, in the empty space above DBO 2 and
+        # DBO 3
+        guides(
+          colour = guide_legend(
+            override.aes = list(size = 3.4, shape = 16),
+            order = 1,
+            position = "inside",
+            ncol = 1
+          ),
+          shape = "none" # one model legend for both rows, under row b
+        ) +
+        look("a  Prediction skill, best model per cell") +
+        theme(
+          legend.position.inside = c(0.80, 0.97),
+          legend.justification.inside = c(1, 1),
+          legend.background = element_rect(fill = alpha("white", 0.9), colour = NA)
+        )
+    })
+
+    # ---- row b: total biomass with refined predictors, every model -------------------------
+    bottom <- local({
+      CUT <- -0.2
+      COL <- PAL[["total"]] # total biomass, as in row a
+      acc <- readRDS("data/total_biomass_calibrated_skill.rds")
+      rt <- readRDS("data/randomization_test_calibrated.rds")
+      acc <- left_join(acc, select(rt, part, model, p), by = c("part", "model"))
+      stopifnot(!anyNA(acc$p[acc$skill > 0]), sum(!is.na(acc$p)) == nrow(rt))
+      d <- acc %>%
+        mutate(
+          panel = factor(TTL[str_sub(part, 1, 2)], TTL),
+          x = factor(LAB[part], XLEV),
+          mshape = factor(MLAB[model], MLAB),
+          off = skill < CUT,
+          y = pmax(skill, CUT),
+          lab = ifelse(off, sprintf("%.2f", skill), NA_character_),
+          a = ifelse(!is.na(p) & p < 0.05, 1, 0.28)
+        )
+      # the next 0.05 above the highest point, with room for its marker
+      TOP <- ceiling((max(d$skill) + 0.02) * 20) / 20
+      GAP <- c(CUT + 0.022, CUT + 0.048) # where a cut stem is broken
+      dodge <- position_dodge(width = 0.75)
+
+      ggplot(d, aes(x, y, group = mshape, shape = mshape)) +
+        annotate(
+          "rect",
+          xmin = -Inf,
+          xmax = Inf,
+          ymin = -Inf,
+          ymax = 0,
+          fill = GROUND,
+          colour = NA
+        ) +
+        geom_hline(yintercept = 0, colour = "black", linewidth = 0.45) +
+        geom_linerange(
+          aes(ymin = 0, ymax = y, alpha = a),
+          position = dodge,
+          linewidth = 1.1,
+          colour = COL,
+          show.legend = FALSE
+        ) +
+        # the break: a gap in the stem in the ground colour, and a slanted double stroke across
+        # it. Drawn from the full table (NA where a stem is not cut) so the dodge matches the
+        # stems.
+        geom_linerange(
+          aes(ymin = ifelse(off, GAP[1], NA), ymax = ifelse(off, GAP[2], NA)),
+          position = dodge,
+          linewidth = 2.6,
+          colour = GROUND,
+          na.rm = TRUE,
+          show.legend = FALSE
+        ) +
+        geom_text(
+          aes(y = mean(GAP), label = ifelse(off, "=", NA), alpha = a),
+          angle = 30,
+          size = 4.6,
+          colour = COL,
+          position = dodge,
+          na.rm = TRUE,
+          show.legend = FALSE
+        ) +
+        geom_point(aes(alpha = a), size = 3.2, position = dodge, colour = COL) +
+        geom_text(
+          aes(y = CUT - 0.015, label = lab, alpha = a),
+          position = dodge,
+          size = 2.4,
+          colour = "grey15",
+          angle = 90,
+          hjust = 1,
+          na.rm = TRUE,
+          show.legend = FALSE
+        ) +
+        scale_alpha_identity() +
+        # no padding above and below (top, right, bottom, left), so the cut values sit at the
+        # foot; the x axis keeps it, so the panels line up with row a's
+        coord_cartesian(ylim = c(CUT - 0.1, TOP), expand = c(FALSE, TRUE, FALSE, TRUE)) +
+        guides(
+          shape = guide_legend(
+            override.aes = list(colour = "black", size = 2.6, alpha = 1),
+            nrow = 1
+          )
+        ) +
+        look("b  Potential prediction skill of total biomass with refined predictors") +
+        theme(legend.position = "bottom")
+    })
+
+    g <- top / bottom
+    ggsave(
+      "figures/fig3.png",
+      g,
+      width = 175,
+      height = 205,
+      units = "mm",
+      dpi = 300
+    )
+    ggsave("figures/fig3.pdf", g, width = 175, height = 205, units = "mm")
   }))
 }
 
 # ==============================================================================================
-# figS1  Bias, percent of the observed mean (supplementary)
+# fig4  Spatial distribution, observed against predicted, and bias
 # ==============================================================================================
 #
-# The level error: the one piece of the squared error that the main figure cannot show.
+# Two rows: the spatial distribution of total biomass and family richness, and the bias of
+# every model.
 #
-# Every component in figures/fig3.png is a deviation from a taxon's grand mean,
-# so a model that is uniformly too low scores exactly as well as one that is not. The level
-# itself is the fifth term of the same partition, and it is the bias:
+# TOP ROW. The spatial-distribution cells of fig3 as scatters, for the two single-series
+# responses: total biomass and family richness. Each panel shows the model that wins that
+# response's spatial-distribution cell in fig3 (best in the skill tables of 04 and 05).
+#
+# One point per station: its mean over the test years (2013-2019), observed against predicted.
+# That IS the spatial distribution component -- the decomposition takes the station effect as
+# fitted(lm(v ~ station)), the station mean, centred on the grand mean. Plotting uncentred means
+# shifts both axes by the same constant. Total biomass is on the fourth-root scale the model is
+# fitted on. The dashed line is 1:1. Panel titles carry that cell's skill, read from the skill
+# tables. Regions take fig1's colours: the gold ramp south to north.
+#
+# BOTTOM ROW. The bias of every model, for all four responses.
+#
+# The level error: the one piece of the squared error that fig3 cannot show.
+#
+# Every component in fig3 is a deviation from a taxon's grand mean, so a model that is uniformly
+# too low scores exactly as well as one that is not. The level itself is the fifth term of the
+# same partition, and it is the bias:
 #
 #   SSE_total = n * bias^2 + SSE_spatial + SSE_global + SSE_regional + SSE_station
 #
-# That identity is checked taxon by taxon in bias_of() (functions.R). Between this figure and
-# the main one the whole of the squared error is therefore accounted for.
+# That identity is checked taxon by taxon in bias_of() (functions.R). Between this row and fig3
+# the whole of the squared error is therefore accounted for.
 #
 #   bias = mean(predicted) - mean(observed), on the scale the model is fitted on
 #          negative = the model predicts less than was observed
@@ -964,124 +1038,23 @@ if (want(3)) {
 # means are on the fourth-root scale the models are fitted on; family richness is modelled
 # untransformed, so its percentage is a percentage of the family count itself.
 #
-# ALL FIVE MODELS ARE SHOWN, not the best one per cell as in the main figure. Bias has no
+# ALL FIVE MODELS ARE SHOWN, not the best one per cell as in fig3. Bias has no
 # "best" in the skill sense -- a model can be unbiased and useless -- so the figure reports
 # the level error of each model class directly. Colour is the series (the three biomass rungs,
-# and family richness in black, as in fig3) and the point shapes match the main figure's model
+# and family richness in black, as in fig3) and the point shapes match fig3's model
 # shapes, so the two read together.
 #
-# Reads the bias tables of scripts 02-05 (bias_of() in functions.R).
+#
+# Reads the predictions and skill tables of scripts 04 and 05 (top row) and the bias tables of
+# scripts 02-05 (bottom row; bias_of() in functions.R).
 #
 # TRAIN/TEST ONLY: 9 training years (2000, 2001, 2003-2007, 2011-2012), 7 test years (2013-2019).
-#
-# Output: figures/figS1.{png,pdf}
-
-if (want("S1")) {
-  invisible(local({
-    PT <- 3.6
-    RUNG_LAB <- rung_labels(read_table("skill"))
-    COLS <- setNames(as.character(PAL[names(RUNG_LAB)]), RUNG_LAB)
-
-    pool <- read_table("bias") %>%
-      mutate(
-        rung_f = factor(RUNG_LAB[rung], RUNG_LAB),
-        x = factor(MLAB[model], MLAB)
-      )
-    stopifnot(!anyNA(pool$rung_f))
-
-    # the axis follows the data out to the next 5%, always including zero
-    LO <- min(0, floor(min(pool$pct) / 5) * 5)
-    HI <- max(0, ceiling(max(pool$pct) / 5) * 5)
-
-    dodge <- position_dodge(width = 0.68, preserve = "single")
-    g <- ggplot(pool, aes(x, pct, colour = rung_f, group = rung_f, shape = x)) +
-      geom_hline(yintercept = 0, colour = "black", linewidth = 0.45) +
-      geom_linerange(
-        aes(ymin = 0, ymax = pct),
-        position = dodge,
-        linewidth = 1.1,
-        show.legend = FALSE
-      ) +
-      geom_point(
-        size = PT,
-        position = dodge,
-        show.legend = c(colour = TRUE, shape = FALSE)
-      ) +
-      scale_colour_manual(values = COLS, name = NULL) +
-      scale_shape_manual(
-        values = setNames(as.integer(MSHAPE), MLAB),
-        guide = "none"
-      ) +
-      scale_y_continuous(breaks = seq(-100, 100, 5), labels = function(z) {
-        ifelse(z == 0, "0%", sprintf("%+.0f%%", z))
-      }) +
-      coord_cartesian(ylim = c(LO, HI)) +
-      # the series legend sits inside the panel, top left, where every bar points down
-      guides(
-        colour = guide_legend(
-          override.aes = list(size = 3.4, shape = 16),
-          position = "inside",
-          ncol = 1
-        )
-      ) +
-      labs(x = NULL, y = "Bias") +
-      theme_bw(base_size = 10) +
-      theme(
-        panel.grid.minor = element_blank(),
-        panel.grid.major.x = element_blank(),
-        panel.border = element_rect(colour = "grey55", linewidth = 0.4),
-        axis.text.x = element_text(size = 8.5, colour = "grey15"),
-        axis.text.y = element_text(size = 8),
-        legend.position.inside = c(0.015, 0.97),
-        legend.justification.inside = c(0, 1),
-        legend.background = element_rect(
-          fill = alpha("white", 0.9),
-          colour = NA
-        ),
-        legend.key.size = unit(3.8, "mm"),
-        legend.margin = margin(0, 0, 0, 0),
-        legend.text = element_text(size = 8)
-      )
-
-    ggsave(
-      "figures/figS1.png",
-      g,
-      width = 160,
-      height = 90,
-      units = "mm",
-      dpi = 300
-    )
-    ggsave("figures/figS1.pdf", g, width = 160, height = 90, units = "mm")
-  }))
-}
-
-# ==============================================================================================
-# fig4  Spatial distribution, observed against predicted
-# ==============================================================================================
-#
-# The spatial-distribution cells of fig3 as scatters, for the two single-series responses:
-#
-#   Total biomass, Family richness
-#
-# Each panel shows the model that wins that response's spatial-distribution cell in fig3
-# (best in the skill tables of 04 and 05).
-#
-# One point per station: its mean over the test years (2013-2019), observed against predicted.
-# That IS the spatial distribution component -- the decomposition takes the station effect as
-# fitted(lm(v ~ station)), the station mean, centred on the grand mean. Plotting uncentred means
-# shifts both axes by the same constant. Total biomass is on the fourth-root scale the model is
-# fitted on. The dashed line is 1:1.
-#
-# Panel titles carry that cell's skill, read from the skill tables.
-#
-# Regions take fig1's colours: the gold ramp south to north.
-#
-# Reads the predictions and skill tables of scripts 04 and 05.
 #
 # Output: figures/fig4.{png,pdf}
 
 if (want(4)) {
   invisible(local({
+    # ---- top row: spatial distribution ---------------------------------------------
     COLR <- c("DBO 1" = "#E09A42", "DBO 2" = "#A26F30", "DBO 3" = "#68481F") # as fig1
     PANELS <- list(
       list(
@@ -1131,57 +1104,130 @@ if (want(4)) {
         theme_bw(base_size = 10) +
         theme(
           panel.grid.minor = element_blank(),
-          strip.background = element_rect(fill = "grey95", colour = "grey80")
+          strip.background = element_rect(fill = "grey95", colour = "grey80"),
+          plot.title = element_text(size = 10.5),
+          plot.title.position = "plot"
         )
     }
-
-    g <- wrap_plots(map(PANELS, panel), nrow = 1) +
-      plot_layout(guides = "collect") +
-      plot_annotation(
-        title = "Spatial distribution predictions",
-        theme = theme(plot.title = element_text(size = 11))
-      ) &
+    top <- wrap_plots(
+      panel(PANELS[[1]]) + labs(title = "Spatial distribution predictions"),
+      panel(PANELS[[2]]),
+      nrow = 1
+    ) +
+      plot_layout(guides = "collect") &
       theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
 
+    # ---- bottom row: bias ------------------------------------------------------
+    PT <- 3.6
+    RUNG_LAB <- rung_labels(read_table("skill"))
+    COLS <- setNames(as.character(PAL[names(RUNG_LAB)]), RUNG_LAB)
+
+    pool <- read_table("bias") %>%
+      mutate(
+        rung_f = factor(RUNG_LAB[rung], RUNG_LAB),
+        x = factor(MLAB[model], MLAB)
+      )
+    stopifnot(!anyNA(pool$rung_f))
+
+    # the axis follows the data out to the next 5%, always including zero
+    LO <- min(0, floor(min(pool$pct) / 5) * 5)
+    HI <- max(0, ceiling(max(pool$pct) / 5) * 5)
+
+    dodge <- position_dodge(width = 0.68, preserve = "single")
+    bias_plot <- ggplot(pool, aes(x, pct, colour = rung_f, group = rung_f, shape = x)) +
+      geom_hline(yintercept = 0, colour = "black", linewidth = 0.45) +
+      geom_linerange(
+        aes(ymin = 0, ymax = pct),
+        position = dodge,
+        linewidth = 1.1,
+        show.legend = FALSE
+      ) +
+      geom_point(
+        size = PT,
+        position = dodge,
+        show.legend = c(colour = TRUE, shape = FALSE)
+      ) +
+      scale_colour_manual(values = COLS, name = NULL) +
+      scale_shape_manual(
+        values = setNames(as.integer(MSHAPE), MLAB),
+        guide = "none"
+      ) +
+      scale_y_continuous(breaks = seq(-100, 100, 5), labels = function(z) {
+        ifelse(z == 0, "0%", sprintf("%+.0f%%", z))
+      }) +
+      coord_cartesian(ylim = c(LO, HI)) +
+      # the series legend sits inside the panel, bottom left, below the RF static bars
+      guides(
+        colour = guide_legend(
+          override.aes = list(size = 3.4, shape = 16),
+          position = "inside",
+          ncol = 1
+        )
+      ) +
+      labs(x = NULL, y = "Bias", title = "Bias of each model") +
+      theme_bw(base_size = 10) +
+      theme(
+        panel.grid.minor = element_blank(),
+        panel.grid.major.x = element_blank(),
+        panel.border = element_rect(colour = "grey55", linewidth = 0.4),
+        axis.text.x = element_text(size = 8.5, colour = "grey15"),
+        axis.text.y = element_text(size = 8),
+        legend.position.inside = c(0.015, 0.03),
+        legend.justification.inside = c(0, 0),
+        legend.background = element_rect(
+          fill = alpha("white", 0.9),
+          colour = NA
+        ),
+        legend.key.size = unit(3.8, "mm"),
+        legend.margin = margin(0, 0, 0, 0),
+        legend.text = element_text(size = 8),
+        plot.title = element_text(size = 10.5),
+        plot.title.position = "plot"
+      )
+
+    g <- top / bias_plot + plot_layout(heights = c(1, 0.85))
     ggsave(
       "figures/fig4.png",
       g,
       width = 180,
-      height = 100,
+      height = 200,
       units = "mm",
       dpi = 300
     )
-    ggsave("figures/fig4.pdf", g, width = 180, height = 100, units = "mm")
+    ggsave("figures/fig4.pdf", g, width = 180, height = 200, units = "mm")
   }))
 }
 
 # ==============================================================================================
-# fig5  Trajectory predictions: family richness (Global), total biomass (DBO 1, DBO 2)
+# fig5  Trajectory predictions: total biomass (Global, DBO 1, DBO 2)
 # ==============================================================================================
 #
-# Three trajectories, one row each:
-#   Global   family richness   the global trajectory: the year effect after station means
-#   DBO 1    total biomass     the regional trajectory: that region's departure from the year effect
-#   DBO 2    total biomass     as DBO 1
-# EACH ROW SHOWS THE MODEL THAT WINS THAT CELL IN fig3 (best in the skill tables), and each
+# Three trajectories of total biomass, one row each:
+#   Global   the global trajectory: the year effect after station means
+#   DBO 1    the regional trajectory: that region's departure from the year effect
+#   DBO 2    as DBO 1
+# EACH ROW SHOWS THE MODEL THAT WINS THAT CELL IN fig3 (best in the skill table), and each
 # panel's label names its model.
-# Currently gam_dynamic for Global (richness) and rf_static for DBO 1 and DBO 2 (total biomass).
+# Currently gam_dynamic for Global and rf_static for DBO 1 and DBO 2.
 #
 # OBSERVED values are drawn for every year (2000-2012 and 2013-2019); PREDICTIONS for the test
-# years only. The series and their skill are read from
-# data/{alpha_richness,total_biomass}_trajectories.rds (05, 04; trajectory_series() in
-# functions.R).
+# years only. The series and their skill are read from data/total_biomass_trajectories.rds (04;
+# trajectory_series() in functions.R).
 #
 # Left column: the component trajectory. Right column: the same panel as plain means (the network
 # mean for Global, the region mean for DBO 1 and DBO 2), nothing removed, so they retain the level
 # and the 2013 step that the trajectory view takes out.
 #
 # The decomposition is applied WITHIN EACH BLOCK, as the canonical analysis does, so the
-# test-block numbers reproduce fig3. Each block is therefore centred on its own means, and the
-# step at the boundary (the dashed rule) is not readable from the trajectory column.
+# trajectory column shows the same parts that fig3 scores. Each block is therefore centred on its
+# own means, and the step at the boundary (the dashed rule) is not readable from the trajectory
+# column.
 #
-# Panel titles carry prediction skill, 1 - SSE/SS_obs on the plotted series over the test years.
-# 2002 and 2008-2010 were not sampled, so the lines break there.
+# Panel titles carry prediction skill, 1 - SSE/SS_obs on the plotted series over the test years
+# (traj_skill() in functions.R). It is close to fig3's but not equal: here each year's mean
+# counts once, while fig3 scores the same parts on every station-year.
+# The lines break at 2002, 2008 and 2010, which were dropped for missing environmental data, and
+# at 2009, when there was no SWL cruise.
 #
 # Output: figures/fig5.{png,pdf}
 
@@ -1189,12 +1235,12 @@ if (want(5)) {
   invisible(local({
     # one row per panel: response, trajectory panel, the fig3 cell it shows, its saved tables
     ROWS <- tibble(
-      key = c("Global richness", "DBO 1 total", "DBO 2 total"),
-      resp = c("Family richness", "Total biomass", "Total biomass"),
-      rung = c("richness", "total", "total"),
+      key = c("Global total", "DBO 1 total", "DBO 2 total"),
+      resp = "Total biomass",
+      rung = "total",
       panel = c("Global", "DBO 1", "DBO 2"),
       part = c("tr_global", "tr_1", "tr_2"),
-      name = c("alpha_richness", "total_biomass", "total_biomass")
+      name = "total_biomass"
     )
     # each row shows the model that wins its cell in fig3
     ROWS <- ROWS %>%
@@ -1218,7 +1264,7 @@ if (want(5)) {
       min(ser$year[ser$set == "test"])) /
       2
 
-    panel4 <- function(k, v) {
+    panel5 <- function(k, v) {
       s <- filter(ser, key == k, view == v)
       ylab <- if (v == "trajectory") {
         sprintf("Component trajectory\n(%s)", tolower(s$resp[1]))
@@ -1266,10 +1312,10 @@ if (want(5)) {
         )
     }
 
-    g4 <- wrap_plots(
+    g5 <- wrap_plots(
       unlist(
         lapply(ROWS$key, function(k) {
-          list(panel4(k, "trajectory"), panel4(k, "mean"))
+          list(panel5(k, "trajectory"), panel5(k, "mean"))
         }),
         recursive = FALSE
       ),
@@ -1283,191 +1329,42 @@ if (want(5)) {
       theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
     ggsave(
       "figures/fig5.png",
-      g4,
+      g5,
       width = 180,
       height = 165,
       units = "mm",
       dpi = 300
     )
-    ggsave("figures/fig5.pdf", g4, width = 180, height = 165, units = "mm")
+    ggsave("figures/fig5.pdf", g5, width = 180, height = 165, units = "mm")
   }))
 }
 
 # ==============================================================================================
-# figS2  Total biomass: prediction skill of all five models (supplementary)
+# fig6  SHAP attribution of prediction skill and bias: RF dynamic and RF static
 # ==============================================================================================
 #
-# fig3's cells for total biomass, with every model rather than only the best: the same
-# decomposition of the test block (spatial distribution; global and regional trajectories;
-# station trajectory) and the same skill, 1 - SSE / SS_obs. Drawn in fig3's style, with shape the
-# model and colour total biomass's.
-#
-# THE AXIS IS CUT at CUT (-0.2). A model below it is drawn at the cut, its stem broken just above
-# the cut (a gap with a break mark), and its true value printed beneath.
-#
-# Reads the total-biomass skill table of 04.
-#
-# Output: figures/figS2.{png,pdf}
-
-if (want("S2")) {
-  invisible(local({
-    CUT <- -0.2
-    COL <- "#68481F" # total biomass, as in fig3
-    GROUND <- "#F2F0EF" # fig3's ground under negative skill
-    acc <- read_table("skill", RESPONSES["total"])
-    invisible(read_best()) # stops if 07 tested other winners
-
-    LAB <- c(
-      ab = "All regions",
-      tr_global = "Global",
-      tr_1 = "DBO 1",
-      tr_2 = "DBO 2",
-      tr_3 = "DBO 3",
-      st = "All regions"
-    )
-    XLEV <- c("All regions", "Global", "DBO 1", "DBO 2", "DBO 3")
-    TTL <- c(
-      ab = "a  Spatial\n    distribution",
-      tr = "b  Global and regional trajectory",
-      st = "c  Station\n    trajectory"
-    )
-    d <- acc %>%
-      mutate(
-        panel = factor(TTL[str_sub(part, 1, 2)], TTL),
-        x = factor(LAB[part], XLEV),
-        mshape = factor(MLAB[model], MLAB),
-        off = skill < CUT,
-        y = pmax(skill, CUT),
-        lab = ifelse(off, sprintf("%.2f", skill), NA_character_)
-      )
-    TOP <- ceiling(max(d$skill) * 20) / 20
-    GAP <- c(CUT + 0.022, CUT + 0.048) # where a cut stem is broken
-    dodge <- position_dodge(width = 0.75)
-
-    g <- ggplot(d, aes(x, y, group = mshape, shape = mshape)) +
-      annotate(
-        "rect",
-        xmin = -Inf,
-        xmax = Inf,
-        ymin = -Inf,
-        ymax = 0,
-        fill = GROUND,
-        colour = NA
-      ) +
-      geom_hline(yintercept = 0, colour = "black", linewidth = 0.45) +
-      geom_linerange(
-        aes(ymin = 0, ymax = y),
-        position = dodge,
-        linewidth = 1.1,
-        colour = COL,
-        show.legend = FALSE
-      ) +
-      # the break: a gap in the stem in the ground colour, and a slanted double stroke across it.
-      # Drawn from the full table (NA where a stem is not cut) so the dodge matches the stems.
-      geom_linerange(
-        aes(ymin = ifelse(off, GAP[1], NA), ymax = ifelse(off, GAP[2], NA)),
-        position = dodge,
-        linewidth = 2.6,
-        colour = GROUND,
-        na.rm = TRUE,
-        show.legend = FALSE
-      ) +
-      geom_text(
-        aes(y = mean(GAP), label = ifelse(off, "=", NA)),
-        angle = 30,
-        size = 4.6,
-        colour = COL,
-        position = dodge,
-        na.rm = TRUE,
-        show.legend = FALSE
-      ) +
-      geom_point(size = 3.2, position = dodge, colour = COL) +
-      geom_text(
-        aes(y = CUT - 0.015, label = lab),
-        position = dodge,
-        size = 2.4,
-        colour = "grey15",
-        angle = 90,
-        hjust = 1,
-        na.rm = TRUE,
-        show.legend = FALSE
-      ) +
-      facet_grid(. ~ panel, scales = "free_x", space = "free_x") +
-      scale_shape_manual(
-        values = setNames(as.integer(MSHAPE), MLAB),
-        name = "Model"
-      ) +
-      scale_y_continuous(breaks = seq(CUT, 1, 0.1), labels = function(z) {
-        sprintf("%.1f", z)
-      }) +
-      coord_cartesian(ylim = c(CUT - 0.1, TOP), expand = FALSE) +
-      guides(
-        shape = guide_legend(
-          override.aes = list(colour = "black", size = 2.6),
-          nrow = 1
-        )
-      ) +
-      labs(
-        x = NULL,
-        y = "Skill  (1 - SSE / SS)",
-        title = "Total biomass, all models"
-      ) +
-      theme_bw(base_size = 10) +
-      theme(
-        panel.grid.minor = element_blank(),
-        panel.grid.major.x = element_blank(),
-        panel.border = element_rect(colour = "grey55", linewidth = 0.4),
-        strip.background = element_blank(),
-        strip.text = element_text(
-          size = 9,
-          face = "bold",
-          hjust = 0,
-          vjust = 1,
-          lineheight = 0.95
-        ),
-        axis.text.y = element_text(size = 8),
-        axis.text.x = element_text(size = 8, colour = "grey15"),
-        legend.position = "bottom",
-        legend.key.size = unit(3.8, "mm"),
-        legend.margin = margin(0, 0, 0, 0),
-        legend.text = element_text(size = 8),
-        legend.title = element_text(size = 8.5),
-        plot.title = element_text(size = 10)
-      )
-    ggsave(
-      "figures/figS2.png",
-      g,
-      width = 175,
-      height = 105,
-      units = "mm",
-      dpi = 300
-    )
-    ggsave("figures/figS2.pdf", g, width = 175, height = 105, units = "mm")
-  }))
-}
-
-# ==============================================================================================
-# fig6, figS3  SHAP attribution of prediction skill and bias, RF dynamic
-# ==============================================================================================
-#
-# How each variable moves RF dynamic's test-set skill in fig3's spatial distribution and
-# trajectories, and its bias:
-#   fig6   total biomass       figS3  family richness (supplementary)
+# How each variable moves a forest's test-set skill in fig3's spatial distribution and global and
+# regional trajectories, and its bias, for total biomass and both random forests in one figure.
 # Panels, row by row: spatial distribution, Global, DBO 1, DBO 2, DBO 3, bias.
 #
-# Reads data/<response>_shap_attribution.rds from scripts 04 and 05: TreeSHAP of the saved
-# rf_dynamic forest, with each part's skill and the bias split exactly across the variables
+# THE TWO FORESTS SHARE EACH ROW: RF static as the wide dark bar, RF dynamic as the narrow gold bar
+# drawn inside it, so both stay visible whether they agree in sign or not. Each panel's label
+# gives both forests' skill (or bias).
+#
+# Reads data/total_biomass_shap_attribution_{rf_dynamic,rf_static}.rds from script 04: TreeSHAP
+# of the saved forest, with each part's skill and the bias split exactly across the variables
 # (shap_attribution() in functions.R, which states the formulas). Latitude and longitude are
 # summed into one variable. In a skill panel a positive bar moves the predicted component toward
-# the observed one, a negative bar away, and the bars sum to the panel's skill.
+# the observed one, a negative bar away, and each forest's bars sum to its skill in the panel.
 #
-# The bias panel is in percent of the observed mean, as figS1. Its first bar is the baseline gap,
-# the bias the forest would have with every variable at its training average, and the others
-# each variable's push on the mean prediction; all its bars add up to the bias.
+# The bias panel is in percent of the observed mean, as the bias row of fig4. Its first row is
+# the baseline gap, the bias the forest would have with every variable at its training average,
+# and the others each variable's push on the mean prediction; each forest's bars add up to its
+# bias.
 #
-# Output: figures/fig6.{png,pdf}, figures/figS3.{png,pdf}
+# Output: figures/fig6.{png,pdf}
 
-if (want(6, "S3")) {
+if (want(6)) {
   invisible(local({
     PARTS <- c(
       ab = "Spatial distribution",
@@ -1491,91 +1388,88 @@ if (want(6, "S3")) {
       TOC = "Sediment TOC",
       cn = "Sediment C:N"
     )
+    MODS <- c("rf_dynamic", "rf_static")
+    COLM <- setNames(c("#E09A42", "#68481F"), MLAB[MODS]) # gold and the dark end of the ramp
 
-    draw <- function(name, resp, stem) {
-      res <- readRDS(sprintf("data/%s_shap_attribution.rds", name)) %>%
-        filter(part %in% names(PARTS))
-      stopifnot(all(res$var %in% c("Baseline", names(NICE))))
+    res <- map_dfr(MODS, function(m) {
+      readRDS(sprintf("data/total_biomass_shap_attribution_%s.rds", m)) %>%
+        filter(part %in% names(PARTS)) %>%
+        mutate(model = MLAB[[m]])
+    })
+    stopifnot(all(res$var %in% c("Baseline", names(NICE))))
 
-      # one panel per part. The bias panel has one more bar, the baseline gap, drawn dark; its
-      # bars add up to the bias as the skill panels' bars add up to their skill.
-      one <- function(k, xlab = NULL, show_y = TRUE) {
-        d <- filter(res, part == k)
-        lev <- rev(NICE[names(NICE) %in% d$var])
-        if (k == "bias") lev <- c(lev, Baseline = "Baseline")
-        d <- d %>%
-          mutate(
-            lab = ifelse(var == "Baseline", "Baseline", NICE[var]),
-            lab = factor(lab, lev),
-            kind = ifelse(var == "Baseline", "base", ifelse(contrib > 0, "pos", "neg")),
-            strip = ifelse(
-              k == "bias",
-              sprintf("Bias\n%+.1f%% of the observed mean", total),
-              sprintf("%s\nprediction skill %+.2f", PARTS[[k]], total)
-            )
-          )
-        ggplot(d, aes(contrib, lab, fill = kind)) +
-          geom_vline(xintercept = 0, linewidth = 0.45) +
-          geom_col(width = 0.65) +
-          facet_wrap(~strip) +
-          scale_fill_manual(
-            values = c(pos = "#E09A42", neg = "#977F5C", base = "#68481F"),
-            guide = "none"
-          ) +
-          labs(x = xlab, y = NULL) +
-          theme_bw(base_size = 9.5) +
-          theme(
-            panel.grid.minor = element_blank(),
-            panel.grid.major.y = element_line(linewidth = 0.25),
-            strip.background = element_rect(fill = "grey95", colour = "grey80"),
-            strip.text = element_text(size = 8.5),
-            axis.text.y = if (show_y) element_text() else element_blank(),
-            axis.ticks.y = if (show_y) element_line() else element_blank()
-          )
-      }
-
-      # the variable names on the left column only, and on the bias panel, which has its own.
-      # free() keeps the bias panel's names inside its cell, so they do not push the right
-      # column over.
-      g <- wrap_plots(
-        one("ab"),
-        one("tr_global", show_y = FALSE),
-        one("tr_1"),
-        one("tr_2", show_y = FALSE),
-        one("tr_3", xlab = "Contribution to prediction skill"),
-        free(one("bias", xlab = "Contribution to bias\n(% of the observed mean)")),
-        ncol = 2,
-        heights = c(1, 1, 13 / 12)
-      ) +
-        plot_annotation(
-          title = sprintf(
-            "SHAP attribution of prediction skill and bias: %s, RF dynamic",
-            resp
-          ),
-          theme = theme(plot.title = element_text(size = 10.5))
+    # one panel per part. The bias panel has one more row, the baseline gap; its bars add up to
+    # the bias as the skill panels' bars add up to their skill.
+    one <- function(k, xlab = NULL, show_y = TRUE) {
+      d <- filter(res, part == k)
+      lev <- rev(NICE[names(NICE) %in% d$var])
+      if (k == "bias") lev <- c(lev, Baseline = "Baseline")
+      tot <- setNames(distinct(d, model, total)$total, distinct(d, model, total)$model)
+      strip <- if (k == "bias") {
+        sprintf(
+          "Bias\nRF dynamic %+.1f%%\nRF static %+.1f%%",
+          tot[["RF dynamic"]],
+          tot[["RF static"]]
         )
-      ggsave(
-        sprintf("figures/%s.png", stem),
-        g,
-        width = 180,
-        height = 205,
-        units = "mm",
-        dpi = 300
-      )
-      ggsave(
-        sprintf("figures/%s.pdf", stem),
-        g,
-        width = 180,
-        height = 205,
-        units = "mm"
-      )
+      } else {
+        sprintf(
+          "%s\nRF dynamic %+.2f   RF static %+.2f",
+          PARTS[[k]],
+          tot[["RF dynamic"]],
+          tot[["RF static"]]
+        )
+      }
+      d <- d %>%
+        mutate(
+          lab = factor(ifelse(var == "Baseline", "Baseline", NICE[var]), lev),
+          strip = strip
+        )
+      ggplot(d, aes(contrib, lab, fill = model)) +
+        geom_vline(xintercept = 0, linewidth = 0.45) +
+        # RF static wide underneath, RF dynamic narrow on top
+        geom_col(data = filter(d, model == "RF static"), width = 0.8) +
+        geom_col(data = filter(d, model == "RF dynamic"), width = 0.38) +
+        facet_wrap(~strip) +
+        scale_fill_manual(values = COLM, breaks = names(COLM), name = NULL) +
+        labs(x = xlab, y = NULL) +
+        theme_bw(base_size = 9.5) +
+        theme(
+          panel.grid.minor = element_blank(),
+          panel.grid.major.y = element_line(linewidth = 0.25),
+          strip.background = element_rect(fill = "grey95", colour = "grey80"),
+          strip.text = element_text(size = 8.5),
+          axis.text.y = if (show_y) element_text() else element_blank(),
+          axis.ticks.y = if (show_y) element_line() else element_blank()
+        )
     }
 
-    if (want(6)) {
-      draw("total_biomass", "total biomass", "fig6")
-    }
-    if (want("S3")) {
-      draw("alpha_richness", "family richness", "figS3")
-    }
+    # the variable names on the left column only, and on the bias panel, which has its own.
+    # free() keeps the bias panel's names inside its cell, so they do not push the right column
+    # over.
+    g <- wrap_plots(
+      one("ab"),
+      one("tr_global", show_y = FALSE),
+      one("tr_1"),
+      one("tr_2", show_y = FALSE),
+      one("tr_3", xlab = "Contribution to prediction skill"),
+      free(one("bias", xlab = "Contribution to bias\n(% of the observed mean)")),
+      ncol = 2,
+      heights = c(1, 1, 13 / 12)
+    ) +
+      plot_layout(guides = "collect") +
+      plot_annotation(
+        title = "SHAP attribution of prediction skill and bias: total biomass",
+        theme = theme(plot.title = element_text(size = 10.5))
+      ) &
+      theme(legend.position = "bottom")
+    ggsave(
+      "figures/fig6.png",
+      g,
+      width = 180,
+      height = 205,
+      units = "mm",
+      dpi = 300
+    )
+    ggsave("figures/fig6.pdf", g, width = 180, height = 205, units = "mm")
   }))
 }

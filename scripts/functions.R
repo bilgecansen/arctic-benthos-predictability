@@ -1,11 +1,13 @@
-# Shared model code for the four single-response scripts:
+# Shared model code for the fitting scripts:
 #
 #   02_fit_family_biomass.R   03_fit_class_biomass.R   04_fit_total_biomass.R
-#   05_fit_alpha_richness.R
+#   05_fit_alpha_richness.R   06_fit_total_biomass_calibrated.R
 #
 # Each sources this file, calls setup_env() once, passes its own response table to
-# fit_response(), and saves the results with save_response() and save_result(). Every number a
-# figure shows is computed here; 08_plot_figures.R only reads the saved tables.
+# fit_response(), and saves the results with save_response() and save_result(). The two
+# randomization tests (07, 07b) source it for the same models. Every number a figure shows is
+# computed here; 08_plot_figures.R only reads the saved tables, except for fig2's made-up example,
+# which it builds with toy_example().
 #
 # FIVE MODELS. Three random forests and two hierarchical GAMs over the same predictors, so the
 # comparison is between model classes rather than between covariate sets:
@@ -39,7 +41,13 @@
 # single series (total biomass, richness) the fs terms are undefined and the specification
 # reduces to a plain GAM.
 #
-# GAM PREDICTIONS ARE CLAMPED to the training range of every covariate.
+# GAM PREDICTIONS ARE CLAMPED to the training range of every covariate. Splines extend in a
+# straight line beyond the training data, while forests cannot extrapolate at all, so without
+# clamping the comparison would mix model type with extrapolation. gam_static is clamped far more
+# often than gam_dynamic: it is trained on 16 station means and predicted with yearly values, so
+# 9-54% of its total biomass test values per covariate fall outside the training range (0-15% for
+# gam_dynamic). Unclamped, gam_static's global trajectory skill falls from -4.02 to -226 for total
+# biomass and from -1.03 to -85.8 for richness (checked 2026-12-04).
 #
 # PHOSPHATE IS EXCLUDED from every model. Its test values run to 11.6 training standard
 # deviations beyond the training maximum, and GDM shrank its I-spline to exactly zero.
@@ -51,9 +59,11 @@
 # TRAIN/TEST ONLY. 9 training years (2000, 2001, 2003-2007, 2011-2012) against 7 test years
 # (2013-2019), as set in 01_wrangle_dbo_decomp_traintest.R.
 #
-# INCLUSION CRITERIA (prep_response). A taxon is modelled if it is positive at >= MIN_STN
-# training stations. It is scored at the test stations where it was positive in training and
-# positive in >= MIN_YEARS test years, and only if there are >= MIN_TEST_STN such stations.
+# INCLUSION CRITERIA (prep_response), the only filter on taxa: the CSVs carry every taxon at
+# every station-year. A taxon is trained at the stations where it was positive in
+# >= MIN_TRAIN_YEARS training years, and modelled only if there are >= MIN_STN such stations. It
+# is scored at those stations where it was also positive in >= MIN_TEST_YEARS test years, and
+# only if there are >= MIN_TEST_STN such stations.
 #
 # SKILL (skill_of). Sequential projections station -> year -> region:year -> residual of the
 # error and of the observations (four_parts), giving the spatial distribution and the global,
@@ -73,10 +83,13 @@ K <- 5
 KS <- 12 # basis dimension of the spatial smooth, gam_dynamic only
 MIN_STN <- 10
 MIN_TEST_STN <- 5
-MIN_YEARS <- 5
-MIN_RESID_DF <- 15
+MIN_TRAIN_YEARS <- 5
+MIN_TEST_YEARS <- 5
 
 DROP <- "Phosphate"
+# removed as well in the calibrated line of analysis (06, 07b, fig3b): integrated chl a, silt and
+# clay, bottom temperature, silicate
+CAL_DROP <- c("integchla", "phigte5", "Temp", "Silicate")
 BU <- "breakup"
 TCOMP <- c("global", "regional", "residual")
 comps <- c("spatial", TCOMP)
@@ -127,11 +140,13 @@ decompose <- function(x, v, reg) {
 }
 
 # Builds the environmental table and the predictor lists of every model. Reads
-# data/decomp_dbo_traintest.rds (from 01), drops phosphate, adds ice breakup from
-# data/dbo_env.csv and splits ice breakup within each block with decompose().
+# data/decomp_dbo_traintest.rds (from 01), drops phosphate (and any other variable in drop),
+# adds ice breakup from data/dbo_env.csv and splits ice breakup within each block with
+# decompose().
 #
 # Inputs
-#   none
+#   drop     the in-situ variables left out of every model: DROP (phosphate) unless given, as
+#            in the main analysis; 06 also drops the variables it removes for calibration
 # Output
 #   a list with two elements:
 #     env       the station-year table, one row per station and year in both blocks, with
@@ -142,14 +157,14 @@ decompose <- function(x, v, reg) {
 #     TM        the predictor names of every model, as character vectors: vars (the in-situ
 #               variables), sp (their _spatial columns), static, dynamic, svc, rf_static and
 #               rf_dynamic
-setup_env <- function() {
-  # ice breakup; a station with no ice that year already carries its 2000-2019 median
+setup_env <- function(drop = DROP) {
+  # ice breakup; a station with no ice that year already carries its earliest ice breakup
   ice <- rd("dbo_env.csv") %>%
     select(StationNme, DataYear, all_of(BU))
   stopifnot(!anyNA(ice[[BU]]))
 
   env <- readRDS("data/decomp_dbo_traintest.rds") %>%
-    select(-starts_with(paste0(DROP, "_")), -all_of(DROP)) %>%
+    select(-starts_with(paste0(drop, "_")), -all_of(drop)) %>%
     inner_join(ice, by = c("StationNme", "DataYear"))
   env <- bind_rows(
     decompose(
@@ -272,7 +287,19 @@ gam_fit <- function(terms, tr, te, spatial = FALSE) {
   # select = TRUE adds a penalty on each smooth's null space, so a term can be shrunk to
   # exactly zero. With ten smooths plus ten factor-smooths on this sample size the models are
   # otherwise overparameterised.
-  m <- bam(f, data = tr, method = "fREML", discrete = TRUE, select = TRUE)
+  #
+  # With more than one taxon every variable enters twice, as s(x) and s(x, taxon, bs = "fs"),
+  # which is the GS structure by design, and mgcv warns "model has repeated 1-d smooths of same
+  # variable" while it sets the identifiability constraints between the two. Only that warning
+  # is muffled; any other still shows.
+  m <- withCallingHandlers(
+    bam(f, data = tr, method = "fREML", discrete = TRUE, select = TRUE),
+    warning = function(w) {
+      if (grepl("repeated 1-d smooths", conditionMessage(w))) {
+        invokeRestart("muffleWarning")
+      }
+    }
+  )
 
   # TRUNCATED AT ZERO. The response is a fourth root of a non-negative quantity, so negative
   # predictions are impossible, but a Gaussian likelihood does not know that and the family
@@ -283,11 +310,14 @@ gam_fit <- function(terms, tr, te, spatial = FALSE) {
 
 # The training and test tables of one response ---------------------------------
 
-# Joins a response to the environmental table and applies the inclusion criteria. A taxon is
-# modelled if it is positive at >= MIN_STN training stations. It is scored at the test
-# stations where it was positive in training and positive in >= MIN_YEARS test years, and only
-# if there are >= MIN_TEST_STN such stations. Used by fit_response(), trajectory_series(),
-# shap_rf_dynamic() and 07_randomization_test.R, so all of them see exactly the same rows.
+# Joins a response to the environmental table and applies the inclusion criteria, the only
+# filter on taxa in the analysis. A taxon is trained at the stations where it was positive in
+# >= MIN_TRAIN_YEARS training years, on every training year there, zeros included, and is
+# modelled only if there are >= MIN_STN such stations. It is scored at those stations where it
+# was also positive in >= MIN_TEST_YEARS test years, and only if there are >= MIN_TEST_STN such
+# stations. The training rows are chosen from the training years alone. Used by fit_response(),
+# trajectory_series(), shap_rf() and 07_randomization_test.R, so all of them see exactly the
+# same rows.
 #
 # Inputs
 #   d        the response table, one row per station, year and taxon, with columns
@@ -301,24 +331,28 @@ gam_fit <- function(terms, tr, te, spatial = FALSE) {
 #   a list with two elements. Each is a table of station-year rows joined to E$env, with the
 #   raw value in column value, the modelled response in column resp, and taxon as a factor
 #   over the taxa that pass:
-#     tr        every training row of those taxa
+#     tr        every training row of those taxa at their training stations
 #     te        the test rows that are scored
 prep_response <- function(d, col, resp, E) {
   d <- d %>%
     inner_join(E$env, by = c("StationNme", "DataYear")) %>%
     mutate(value = .data[[col]], resp = resp(value))
-  tr_all <- filter(d, set == "train")
+  tr_all <- d %>%
+    filter(set == "train") %>%
+    group_by(taxon, StationNme) %>%
+    filter(sum(value > 0) >= MIN_TRAIN_YEARS) %>%
+    ungroup()
   te_all <- filter(d, set == "test")
 
   keep <- map_dfr(sort(unique(d$taxon)), function(tx) {
     a <- filter(tr_all, taxon == tx)
     b <- filter(te_all, taxon == tx) %>%
-      filter(StationNme %in% unique(a$StationNme[a$value > 0])) %>%
+      filter(StationNme %in% unique(a$StationNme)) %>%
       group_by(StationNme) %>%
-      filter(sum(value > 0) >= MIN_YEARS) %>%
+      filter(sum(value > 0) >= MIN_TEST_YEARS) %>%
       ungroup()
     if (
-      n_distinct(a$StationNme[a$value > 0]) < MIN_STN ||
+      n_distinct(a$StationNme) < MIN_STN ||
         n_distinct(b$StationNme) < MIN_TEST_STN
     ) {
       return(NULL)
@@ -475,21 +509,9 @@ part_ss <- function(v, stn, year, reg) {
   map_dbl(PARTS, function(k) sum(part_of(q, k, reg)^2))
 }
 
-# Says whether a taxon is scored: its test block must leave >= MIN_RESID_DF residual degrees
-# of freedom after the station and region:year effects.
-#
-# Inputs
-#   t        the predictions of one taxon and one model, with columns stn, DBOreg and year
-# Output
-#   TRUE or FALSE
-scored <- function(t) {
-  nrow(t) - (n_distinct(t$stn) + n_distinct(paste(t$DBOreg, t$year))) >=
-    MIN_RESID_DF
-}
-
 # Skill ----------------------------------------------------------------------------
 
-# Skill of every model in each of the six parts, pooled over the scored taxa:
+# Skill of every model in each of the six parts, pooled over the taxa:
 #   skill = 1 - SSE / SS_obs
 # SSE is the sum of squares of the error (observed - predicted) in that part and SS_obs that of
 # the observations, each summed over the taxa before the ratio is taken.
@@ -510,7 +532,7 @@ skill_of <- function(preds) {
   preds %>%
     group_split(rung, model) %>%
     map_dfr(function(x) {
-      tx <- keep(group_split(x, taxon), scored)
+      tx <- group_split(x, taxon)
       ss <- map_dfr(tx, function(t) {
         tibble(
           part = PARTS,
@@ -532,7 +554,7 @@ skill_of <- function(preds) {
     select(rung, model, part, n_taxa, SSE, SS_obs, skill)
 }
 
-# Marks the best model in each cell of fig3: the one with the highest skill in that rung and
+# Marks the best model in each cell of fig3a: the one with the highest skill in that rung and
 # part.
 #
 # Inputs
@@ -563,8 +585,7 @@ best_per_cell <- function(skill) {
 #   a tibble with one row per rung and model, and columns
 #     rung      as in preds
 #     model     as in preds
-#     bias      mean predicted - mean observed on the modelled scale, pooled over the scored
-#               taxa
+#     bias      mean predicted - mean observed on the modelled scale, pooled over the taxa
 #     obs       the mean observed value on the modelled scale, pooled likewise
 #     pct       the bias in percent of the observed mean, 100 * bias / obs
 #     share     the percent of the total squared error carried by the bias
@@ -572,7 +593,7 @@ bias_of <- function(preds) {
   preds %>%
     group_split(rung, model) %>%
     map_dfr(function(x) {
-      r <- map_dfr(keep(group_split(x, taxon), scored), function(t) {
+      r <- map_dfr(group_split(x, taxon), function(t) {
         e <- t$y - t$p
         n <- length(e)
         s <- map_dbl(four_parts(e, t$stn, t$year, t$DBOreg), function(z) {
@@ -598,41 +619,76 @@ bias_of <- function(preds) {
     })
 }
 
-# The parts of every row -----------------------------------------------------------------
+# An illustrative example (fig2) -------------------------------------------------------
 
-# The four parts (four_parts()) of the observed and the predicted value on every test row, for
-# every model and taxon. Drawn in fig2, which explains the decomposition on one series.
+# A made-up example for fig2, which explains the decomposition: nine stations, three in each of
+# three regions, over seven years. NOT DATA. The observations are a grand mean plus a station
+# effect, a year effect shared by all stations, a year effect of each region and noise. The
+# predictions recover these to different degrees (most of the station and shared year effects,
+# region 1's year effect well, region 2's partly, region 3's the wrong way round, and little of
+# the noise), so the figure shows parts predicted well and parts predicted poorly. The parts and
+# the skill come from the same four_parts() and part_ss() as the analysis.
 #
 # Inputs
-#   preds    the predictions table from fit_response(): one row per test row and model, with
-#            columns rung, model, taxon, stn, DBOreg, year, y (observed) and p (predicted)
+#   none
 # Output
-#   a tibble with one row per test row and model, and columns
-#     rung, model, taxon, stn, DBOreg, year, y, p
-#               as in preds
-#     y_spatial, y_global, y_regional, y_station
-#               the four parts of the observed value, computed within each model and taxon
-#     p_spatial, p_global, p_regional, p_station
-#               the four parts of the predicted value, likewise
-parts_of_rows <- function(preds) {
-  preds %>%
-    group_split(rung, model, taxon) %>%
-    map_dfr(function(t) {
-      qy <- four_parts(t$y, t$stn, t$year, t$DBOreg)
-      qp <- four_parts(t$p, t$stn, t$year, t$DBOreg)
-      t %>%
-        select(rung, model, taxon, stn, DBOreg, year, y, p) %>%
-        mutate(
-          y_spatial = qy$spatial,
-          y_global = qy$global,
-          y_regional = qy$regional,
-          y_station = qy$station,
-          p_spatial = qp$spatial,
-          p_global = qp$global,
-          p_regional = qp$regional,
-          p_station = qp$station
-        )
-    })
+#   a list with three elements:
+#     rows      a tibble with one row per station and year, and columns stn ("S1" to "S9"),
+#               reg ("1", "2" or "3"), year (1 to 7), y and p (the made-up observation and
+#               prediction), and the four parts of each: od, og, or, os (observed spatial,
+#               global, regional and station parts) and pd, pg, pr, ps (predicted)
+#     skill     the skill of each part, a numeric vector named by PARTS
+#     bias      the bias, in percent of the observed mean
+toy_example <- function() {
+  set.seed(3)
+  d <- expand_grid(i = 1:9, year = 1:7) %>%
+    mutate(stn = paste0("S", i), reg = as.character(rep(1:3, each = 3)[i]))
+  station <- c(-1.4, -0.8, -0.3, -0.5, 0.2, 0.6, 0.3, 0.9, 1.5)
+  station_p <- 0.8 * station + c(0.35, -0.25, 0.1, 0.3, -0.35, 0.05, 0.15, -0.1, -0.2)
+  shared <- c(-0.5, 0.2, 0.6, -0.1, 0.4, -0.6, 0)
+  regional <- rbind(
+    c(0.35, -0.25, 0.1, 0.4, -0.35, -0.1, -0.15),
+    c(-0.2, 0.3, -0.35, 0.15, 0.25, 0.3, -0.45),
+    c(0.25, 0.1, -0.3, -0.35, 0.2, 0.05, 0.05)
+  )
+  recovered <- c(0.9, 0.4, -0.5) # how much of each region's year effect is predicted
+  noise <- rnorm(nrow(d), 0, 0.15)
+  ry <- cbind(as.integer(d$reg), d$year)
+  d <- d %>%
+    mutate(
+      y = 5 + station[i] + shared[year] + regional[ry] + noise,
+      p = 4.75 +
+        station_p[i] +
+        0.7 * shared[year] +
+        recovered[as.integer(reg)] * regional[ry] +
+        0.2 * noise +
+        rnorm(nrow(d), 0, 0.12)
+    )
+  qy <- four_parts(d$y, d$stn, d$year, d$reg)
+  qp <- four_parts(d$p, d$stn, d$year, d$reg)
+  rows <- d %>%
+    transmute(
+      stn,
+      reg,
+      year,
+      y,
+      p,
+      od = qy$spatial,
+      og = qy$global,
+      or = qy$regional,
+      os = qy$station,
+      pd = qp$spatial,
+      pg = qp$global,
+      pr = qp$regional,
+      ps = qp$station
+    )
+  skill <- 1 -
+    part_ss(d$y - d$p, d$stn, d$year, d$reg) / part_ss(d$y, d$stn, d$year, d$reg)
+  list(
+    rows = rows,
+    skill = setNames(skill, PARTS),
+    bias = 100 * (mean(d$p) - mean(d$y)) / mean(d$y)
+  )
 }
 
 # Trajectories ------------------------------------------------------------------------
@@ -649,7 +705,9 @@ traj_skill <- function(o, p) 1 - sum((o - p)^2) / sum((o - mean(o))^2)
 
 # The observed and predicted trajectories of a single-series response (total biomass, richness),
 # for every model, as drawn in fig5. Observed in both blocks, predicted in the test block only.
-# Each block is decomposed on its own, as in the skill, so the test-block numbers match it.
+# Each block is decomposed on its own, as in skill_of(), so the series are the parts fig3 scores.
+# Their traj_skill() is close to fig3's skill but not equal: it scores yearly means, each year
+# once, where skill_of() scores every station-year.
 #
 # Inputs
 #   d        the response table, one row per station, year and taxon, with columns
@@ -739,12 +797,14 @@ trajectory_series <- function(d, col, resp, E, preds) {
     select(model, panel, view, year, set, Observed, Predicted, skill)
 }
 
-# SHAP values of the dynamic forest on the test block --------------------------
+# SHAP values of a forest on the test block ------------------------------------
 
-# TreeSHAP of rf_dynamic for every test row of a single-series response (total biomass, richness):
-# the same forest fit_response() fits (same rows, terms, seed and trees), so p equals the saved
-# rf_dynamic prediction. Background = the training rows. Each prediction splits exactly into a
-# baseline plus one value per feature, p = base + sum(phi). Drawn as fig6 and figS3.
+# TreeSHAP of rf_dynamic or rf_static for every test row of a single-series response (total
+# biomass, richness): the same forest fit_response() fits (same rows, terms, seed and trees), so
+# p equals the saved prediction. rf_static is explained as it predicts, with each year's raw
+# values in its _spatial slots (as_static()), and its features are named after their variable
+# (Temp, not Temp_spatial). Background = the training rows. Each prediction splits exactly into
+# a baseline plus one value per feature, p = base + sum(phi). Drawn in fig6.
 #
 # Inputs
 #   d        the response table, one row per station, year and taxon, with columns
@@ -754,21 +814,27 @@ trajectory_series <- function(d, col, resp, E, preds) {
 #            for richness
 #   E        the list from setup_env(): env (the environmental table) and TM (the predictor
 #            lists)
+#   model    "rf_dynamic" or "rf_static"
 # Output
 #   a tibble with one row per test row and predictor, and columns
+#     model     as given
 #     stn       the station name
 #     DBOreg    the region ("1", "2" or "3")
 #     year      the sampling year
 #     y         the observed value, on the modelled scale
-#     p         rf_dynamic's prediction, on the modelled scale
+#     p         the forest's prediction, on the modelled scale
 #     base      the baseline, the same on every row
-#     feature   the predictor's name (Latitude and Longitude separately)
+#     feature   the predictor's variable (Latitude and Longitude separately)
 #     phi       its SHAP value on that row
-shap_rf_dynamic <- function(d, col, resp, E) {
-  terms <- E$TM$rf_dynamic
+shap_rf <- function(d, col, resp, E, model) {
+  stopifnot(model %in% c("rf_dynamic", "rf_static"))
+  terms <- E$TM[[model]]
   tt <- prep_response(d, col, resp, E)
   tr <- tt$tr
   te <- tt$te
+  if (model == "rf_static") {
+    te <- as_static(te, E$TM)
+  }
   stopifnot(nlevels(tr$taxon) == 1)
   m <- ranger(
     as.formula(paste("resp ~", paste(terms, collapse = " + "))),
@@ -789,6 +855,7 @@ shap_rf_dynamic <- function(d, col, resp, E) {
   stopifnot(diff(range(base)) < 1e-8) # one baseline for the whole test block
   as_tibble(sh) %>%
     mutate(
+      model = model,
       stn = te$StationNme,
       DBOreg = te$DBOreg,
       year = te$DataYear,
@@ -796,13 +863,14 @@ shap_rf_dynamic <- function(d, col, resp, E) {
       p = p,
       base = base
     ) %>%
-    pivot_longer(all_of(terms), names_to = "feature", values_to = "phi")
+    pivot_longer(all_of(terms), names_to = "feature", values_to = "phi") %>%
+    mutate(feature = sub("_spatial$", "", feature))
 }
 
 # SHAP attribution of skill ------------------------------------------------------------
 
-# How each variable moves RF dynamic's skill in each of the six parts, and its bias (fig6,
-# figS3). Each test prediction splits exactly into a baseline plus one SHAP value per variable,
+# How each variable moves a forest's skill in each of the six parts, and its bias (fig6).
+# Each test prediction splits exactly into a baseline plus one SHAP value per variable,
 # p = base + sum_j phi_j, with latitude and longitude summed into one variable, Position. Every
 # part is a linear projection g of the test block (for a region, restricted to its rows), so
 # g(p) = sum_j g(phi_j) and the constant baseline drops out. A part's skill then splits exactly
@@ -811,13 +879,13 @@ shap_rf_dynamic <- function(d, col, resp, E) {
 #
 # The bias is a mean, which is linear too, but a mean keeps constants, so the baseline stays in
 # as a term of its own (var "Baseline"): the bias the forest would have with every variable at
-# its training average. As a percent of the observed mean, the scale of figS1:
+# its training average. As a percent of the observed mean, the scale of fig4's bias row:
 #   bias = (base - mean(y)) + sum_j mean(phi_j)
 #
 # Inputs
-#   sh       the SHAP table from shap_rf_dynamic()
+#   sh       the SHAP table from shap_rf()
 #   preds    the predictions table from fit_response() for the same response, used only to
-#            check that the SHAP forest's predictions equal the saved rf_dynamic ones
+#            check that the SHAP forest's predictions equal the saved ones of the same model
 # Output
 #   a tibble with one row per part and variable, and columns
 #     part      one of PARTS, or "bias"
@@ -826,7 +894,10 @@ shap_rf_dynamic <- function(d, col, resp, E) {
 #               has "Baseline"
 #     contrib   the variable's share of total; within a part the contributions add up to total
 shap_attribution <- function(sh, preds) {
+  model <- unique(sh$model)
+  stopifnot(length(model) == 1)
   x <- sh %>%
+    select(-model) %>%
     mutate(
       var = ifelse(feature %in% c("Latitude", "Longitude"), "Position", feature)
     ) %>%
@@ -835,10 +906,10 @@ shap_attribution <- function(sh, preds) {
     pivot_wider(names_from = var, values_from = phi)
   vars <- setdiff(names(x), c("stn", "DBOreg", "year", "y", "p", "base"))
   stopifnot(max(abs(x$base + rowSums(x[vars]) - x$p)) < 1e-8)
-  # the SHAP forest is the saved rf_dynamic forest
+  # the SHAP forest is the saved forest of the same model
   m <- inner_join(
     select(x, stn, year, p),
-    preds %>% filter(model == "rf_dynamic") %>% select(stn, year, p),
+    preds %>% filter(model == !!model) %>% select(stn, year, p),
     by = c("stn", "year")
   )
   stopifnot(nrow(m) == nrow(x), max(abs(m$p.x - m$p.y)) < 1e-8)

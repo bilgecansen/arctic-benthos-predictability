@@ -1,16 +1,18 @@
-# 07  Randomization test of every fig3 cell
+# 07  Randomization test of the fig3a cells above zero
 #
-# fig3 reports, for each response (family, class and total biomass, alpha richness) and each part
+# fig3a reports, for each response (family, class and total biomass, alpha richness) and each part
 # of the decomposition (spatial distribution; global, DBO 1, DBO 2 and DBO 3 trajectories;
-# station trajectory), the skill of the best of the five models. This tests each of those 24
-# values against models trained on randomized data.
+# station trajectory), the skill of the best of the five models. This tests those values against
+# models trained on randomized data.
 #
-# RANDOMIZATION. The training response is shuffled among the training rows, within each taxon,
-# which breaks the link between environment and response while keeping each taxon's values. The
-# cell's winning model is refitted on the shuffled data, with the same settings as the main fit,
-# and predicts the same test rows. The inclusion criteria (which taxa, which test stations) come
-# from the real data and are held fixed, so the observed and randomized skills score the same
-# test set.
+# WHICH CELLS. Only cells whose best skill is above zero. fig3a draws the others faded.
+#
+# RANDOMIZATION. The training response is shuffled among all the training rows, within each
+# taxon, across stations and years together, which breaks the link between environment and
+# response while keeping each taxon's values. Only training rows are shuffled. The cell's winning
+# model is refitted on the shuffled data, with the same settings as the main fit, and predicts
+# the real test rows. The inclusion criteria (which taxa, which stations) come from the real data
+# and are held fixed, so the observed and randomized skills score the same test set.
 #
 # p VALUE. One-sided: the share of shuffles whose skill reaches the observed skill,
 # p = #{randomized skill >= observed} / N, with N = 1000. p = 0 means no shuffle reached it.
@@ -22,11 +24,11 @@
 # Input   data/{family_biomass,class_biomass,total_biomass,alpha_richness}_{preds,skill}.rds
 #         (02-05); the response CSVs, data/decomp_dbo_traintest.rds and data/dbo_env.csv, via
 #         functions.R
-# Output  data/randomization_test.rds   one row per fig3 cell: response, part, best model,
+# Output  data/randomization_test.rds   one row per tested cell: response, part, best model,
 #                                       observed skill, mean randomized skill, p
 #
 # Runs on every core (separate R processes; forked workers crash in the numeric libraries on
-# macOS). 1000 shuffles take about 37 minutes on 12 cores.
+# macOS).
 
 suppressMessages({
   library(tidyverse)
@@ -124,8 +126,10 @@ saved <- map_dfr(RESPONSES, ~ readRDS(sprintf("data/%s_preds.rds", .x))) %>%
 best <- map_dfr(RESPONSES, ~ readRDS(sprintf("data/%s_skill.rds", .x))) %>%
   filter(best) %>%
   select(rung, part, model, skill)
-NEED <- distinct(best, rung, model)
 stopifnot(nrow(best) == 24)
+# the cells tested: above zero
+best <- filter(best, skill > 0)
+NEED <- distinct(best, rung, model)
 
 for (k in seq_len(nrow(NEED))) {
   rg <- NEED$rung[k]
@@ -183,5 +187,5 @@ res <- best %>%
     p = mean(skill >= observed),
     .groups = "drop"
   )
-stopifnot(nrow(res) == 24, all(res$n_shuffles == N_SHUFFLE))
+stopifnot(nrow(res) == nrow(best), all(res$n_shuffles == N_SHUFFLE))
 saveRDS(res, "data/randomization_test.rds")

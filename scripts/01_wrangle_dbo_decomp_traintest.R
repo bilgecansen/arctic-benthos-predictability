@@ -11,7 +11,7 @@
 # Output: data/decomp_dbo_traintest.rds
 #   StationNme, DataYear, DBOreg, set, Depth, Latitude, Longitude,
 #   raw base, base_spatial / _global / _regional / _residual
-library(tidyverse)
+suppressMessages(library(tidyverse))
 
 CUT <- 2012 # last training year
 

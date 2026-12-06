@@ -1,14 +1,12 @@
 # 03  Class biomass
 #
-# Fourth-root biomass of the 7 classes (of 8 in data/dbo_class.csv) that meet the inclusion
+# Fourth-root biomass of the 5 classes (of 9 in data/dbo_class.csv) that meet the inclusion
 # criteria, through the five models (rf_static, rf_dynamic, rf_svc, gam_static, gam_dynamic),
-# trained on 2000-2012 and predicted for 2013-2019. 6 of the 7 have enough residual degrees of
-# freedom to be scored (skill_of). Forests are fitted class by class; each GAM is fitted once
-# across classes with class-level smooths.
+# trained on 2000-2012 and predicted for 2013-2019. Forests are fitted class by class; each GAM
+# is fitted once across classes with class-level smooths.
 #
-# Input   data/dbo_class.csv                each class at the stations where it meets the
-#                                           inclusion criteria (the "Total" rows are total
-#                                           biomass, script 04)
+# Input   data/dbo_class.csv                9 classes at every station-year (the "Total" rows
+#                                           are total biomass, script 04)
 #         data/decomp_dbo_traintest.rds     from 01, via setup_env()
 #         data/dbo_env.csv                  ice breakup, via setup_env()
 # Output  data/class_biomass_preds.rds      test-block predictions: class x station-year x model
