@@ -6,8 +6,8 @@
 # Each sources this file, calls setup_env() once, passes its own response table to
 # fit_response(), and saves the results with save_response() and save_result(). The two
 # randomization tests (07, 07b) source it for the same models. Every number a figure shows is
-# computed here; 08_plot_figures.R only reads the saved tables, except for fig2's made-up example,
-# which it builds with toy_example().
+# computed here; 08_plot_figures.R and 09_make_table.R only read the saved tables, except for fig2's
+# made-up example, which 08 builds with toy_example().
 #
 # FIVE MODELS. Three random forests and two hierarchical GAMs over the same predictors, so the
 # comparison is between model classes rather than between covariate sets:
@@ -837,14 +837,12 @@ trajectory_series <- function(d, col, resp, E, preds) {
     select(model, panel, view, year, set, Observed, Predicted, skill)
 }
 
-# SHAP values of a forest on the test block ------------------------------------
+# SHAP values of rf_dynamic on the test block ----------------------------------
 
-# TreeSHAP of rf_dynamic or rf_static for every test row of a single-series response (total
-# biomass, richness): the same forest fit_response() fits (same rows, terms, seed and trees), so
-# p equals the saved prediction. rf_static is explained as it predicts, with each year's raw
-# values in its _spatial slots (as_static()), and its features are named after their variable
-# (Temp, not Temp_spatial). Background = the training rows. Each prediction splits exactly into
-# a baseline plus one value per feature, p = base + sum(phi). Drawn in fig6.
+# TreeSHAP of rf_dynamic for every test row of a single-series response (total biomass): the same
+# forest fit_response() fits (same rows, terms, seed and trees), so p equals the saved prediction.
+# Background = the training rows. Each prediction splits exactly into a baseline plus one value
+# per feature, p = base + sum(phi). shap_attribution() turns them into the contributions of fig4.
 #
 # Inputs
 #   d        the response table, one row per station, year and taxon, with columns
@@ -854,27 +852,22 @@ trajectory_series <- function(d, col, resp, E, preds) {
 #            for richness
 #   E        the list from setup_env(): env (the environmental table) and TM (the predictor
 #            lists)
-#   model    "rf_dynamic" or "rf_static"
 # Output
 #   a tibble with one row per test row and predictor, and columns
-#     model     as given
+#     model     "rf_dynamic"
 #     stn       the station name
 #     DBOreg    the region ("1", "2" or "3")
 #     year      the sampling year
 #     y         the observed value, on the modelled scale
 #     p         the forest's prediction, on the modelled scale
 #     base      the baseline, the same on every row
-#     feature   the predictor's variable (Latitude and Longitude separately)
+#     feature   the predictor (Latitude and Longitude separately)
 #     phi       its SHAP value on that row
-shap_rf <- function(d, col, resp, E, model) {
-  stopifnot(model %in% c("rf_dynamic", "rf_static"))
-  terms <- E$TM[[model]]
+shap_rf <- function(d, col, resp, E) {
+  terms <- E$TM$rf_dynamic
   tt <- prep_response(d, col, resp, E)
   tr <- tt$tr
   te <- tt$te
-  if (model == "rf_static") {
-    te <- as_static(te, E$TM)
-  }
   stopifnot(nlevels(tr$taxon) == 1)
   m <- ranger(
     as.formula(paste("resp ~", paste(terms, collapse = " + "))),
@@ -895,7 +888,7 @@ shap_rf <- function(d, col, resp, E, model) {
   stopifnot(diff(range(base)) < 1e-8) # one baseline for the whole test block
   as_tibble(sh) %>%
     mutate(
-      model = model,
+      model = "rf_dynamic",
       stn = te$StationNme,
       DBOreg = te$DBOreg,
       year = te$DataYear,
@@ -903,13 +896,13 @@ shap_rf <- function(d, col, resp, E, model) {
       p = p,
       base = base
     ) %>%
-    pivot_longer(all_of(terms), names_to = "feature", values_to = "phi") %>%
-    mutate(feature = sub("_spatial$", "", feature))
+    pivot_longer(all_of(terms), names_to = "feature", values_to = "phi")
 }
 
 # SHAP attribution of skill ------------------------------------------------------------
 
-# How each variable moves a forest's skill in each of the six parts, and its bias (fig6).
+# How each variable moves rf_dynamic's skill in each of the six parts, and its bias. fig4 draws the
+# skill in every part but the station trajectory.
 # Each test prediction splits exactly into a baseline plus one SHAP value per variable,
 # p = base + sum_j phi_j, with latitude and longitude summed into one variable, Position. Every
 # part is a linear projection g of the test block (for a region, restricted to its rows), so
@@ -919,7 +912,7 @@ shap_rf <- function(d, col, resp, E, model) {
 #
 # The bias is a mean, which is linear too, but a mean keeps constants, so the baseline stays in
 # as a term of its own (var "Baseline"): the bias the forest would have with every variable at
-# its training average. As a percent of the observed mean, the scale of fig4's bias row:
+# its training average. As a percent of the observed mean, as in the table written by 09:
 #   bias = (base - mean(y)) + sum_j mean(phi_j)
 #
 # Inputs

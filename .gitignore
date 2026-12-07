@@ -1,7 +1,7 @@
 # The repository holds only what is needed to replicate the analysis: the scripts, the four
 # input tables they start from, the README and the RStudio project file. Everything else stays
-# local: the outputs in data/*.rds and figures/ (made by the scripts), docs/, archive/ and the
-# data-building code in local/.
+# local: the outputs in data/*.rds, figures/ and tables/ (made by the scripts), docs/, archive/ and
+# the data-building code in local/.
 
 /*
 !/.gitignore
