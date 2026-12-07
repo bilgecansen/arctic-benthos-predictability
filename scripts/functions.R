@@ -87,8 +87,8 @@ MIN_TRAIN_YEARS <- 5
 MIN_TEST_YEARS <- 5
 
 DROP <- "Phosphate"
-# removed as well in the calibrated line of analysis (06, 07b, fig3b): integrated chl a, silt and
-# clay, bottom temperature, silicate
+# removed as well in the calibrated line of analysis (06, 07b, fig3b, fig5): integrated chl a, silt
+# and clay, bottom temperature, silicate
 CAL_DROP <- c("integchla", "phigte5", "Temp", "Silicate")
 BU <- "breakup"
 TCOMP <- c("global", "regional", "residual")

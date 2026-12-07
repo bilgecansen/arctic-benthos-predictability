@@ -5,8 +5,8 @@
 #   fig3   skill by decomposition part: a, best model per cell; b, total biomass with refined
 #          predictors (all five models; script 06)
 #   fig4   SHAP attribution of skill, RF dynamic           (total biomass)
-#   fig5   trajectory predictions, best model per panel    (total biomass: Global, DBO 1,
-#                                                           DBO 2)
+#   fig5   trajectory predictions with all and with        (total biomass: Global, DBO 1,
+#          refined predictors, best model of each           DBO 2)
 #
 # Run from the project root. With no arguments every figure is drawn; arguments pick a subset:
 #   Rscript scripts/08_plot_figures.R          # all five
@@ -17,9 +17,10 @@
 # only calculations are what a plot needs (axis limits). The one exception is fig2, a made-up
 # example, which is built when it is drawn by toy_example() in functions.R.
 # Inputs are data/dbo_env.csv (fig1) and tables written by scripts 02-07b: each response's skill
-# (with the best model per part), total biomass's trajectories and SHAP attribution, the
-# calibrated total biomass skill (06), and the two randomization tests. The calculations are in
-# scripts/functions.R. The skill and bias of every model are in the table written by 09.
+# (with the best model per part), total biomass's trajectories and SHAP attribution, the skill and
+# trajectories of total biomass with refined predictors (06), and the two randomization tests. The
+# calculations are in scripts/functions.R. The skill and bias of every model are in the table
+# written by 09.
 #
 # Goldfinch palette throughout: the gold ramp #E09A42 / #A26F30 / #68481F (CIE L* 69/51/33),
 # off-white #F2F0EF, brown #977F5C, black ink. Family richness, a different response from the
@@ -1118,20 +1119,25 @@ if (want(4)) {
 }
 
 # ==============================================================================================
-# fig5  Trajectory predictions: total biomass (Global, DBO 1, DBO 2)
+# fig5  Trajectory predictions with all and with refined predictors: total biomass
 # ==============================================================================================
 #
 # Three trajectories of total biomass, one row each:
 #   Global   the global trajectory: the year effect after station means
 #   DBO 1    the regional trajectory: that region's departure from the year effect
 #   DBO 2    as DBO 1
-# EACH ROW SHOWS THE MODEL THAT WINS THAT CELL IN fig3 (best in the skill table), and each
-# panel's label names its model.
-# Currently gam_dynamic for Global and rf_static for DBO 1 and DBO 2.
+#
+# TWO PREDICTIONS IN EACH PANEL: with all predictors (04, the models of fig3a; dashed, open points)
+# and with the refined predictors (06, the models of fig3b; solid gold). EACH IS THE MODEL THAT
+# WINS THAT CELL in its own line of analysis (best in the skill table), so the two can be different
+# models. The panel's label names both, each with its skill.
+# Currently, with all predictors, gam_dynamic for Global and rf_static for DBO 1 and DBO 2; with
+# refined predictors, rf_dynamic for Global and rf_static for DBO 1 and DBO 2.
 #
 # OBSERVED values are drawn for every year (2000-2012 and 2013-2019); PREDICTIONS for the test
-# years only. The series and their skill are read from data/total_biomass_trajectories.rds (04;
-# trajectory_series() in functions.R).
+# years only. The series and their skill are read from data/total_biomass_trajectories.rds (04)
+# and data/total_biomass_calibrated_trajectories.rds (06), both from trajectory_series() in
+# functions.R.
 #
 # Left column: the component trajectory. Right column: the same panel as plain means (the network
 # mean for Global, the region mean for DBO 1 and DBO 2), nothing removed, so they retain the level
@@ -1142,9 +1148,9 @@ if (want(4)) {
 # own means, and the step at the boundary (the dashed rule) is not readable from the trajectory
 # column.
 #
-# Panel titles carry prediction skill, 1 - SSE/SS_obs on the plotted series over the test years
-# (traj_skill() in functions.R). It is close to fig3's but not equal: here each year's mean
-# counts once, while fig3 scores the same parts on every station-year.
+# The skill in a label is 1 - SSE/SS_obs on the plotted series over the test years (traj_skill()
+# in functions.R). It is close to fig3's but not equal: here each year's mean counts once, while
+# fig3 scores the same parts on every station-year.
 # The lines break at 2002, 2008 and 2010, which were dropped for missing environmental data, and
 # at 2009, when there was no SWL cruise.
 #
@@ -1152,74 +1158,72 @@ if (want(4)) {
 
 if (want(5)) {
   invisible(local({
-    # one row per panel: response, trajectory panel, the fig3 cell it shows, its saved tables
+    # the panels, and the fig3 cell each one shows
     ROWS <- tibble(
-      key = c("Global total", "DBO 1 total", "DBO 2 total"),
-      resp = "Total biomass",
-      rung = "total",
       panel = c("Global", "DBO 1", "DBO 2"),
-      part = c("tr_global", "tr_1", "tr_2"),
-      name = "total_biomass"
+      part = c("tr_global", "tr_1", "tr_2")
     )
-    # each row shows the model that wins its cell in fig3
-    ROWS <- ROWS %>%
-      left_join(
-        read_table("skill") %>% filter(best) %>% select(rung, part, model),
-        by = c("rung", "part")
-      )
-    stopifnot(!anyNA(ROWS$model))
-    ser <- pmap_dfr(ROWS, function(key, resp, panel, name, model, ...) {
-      readRDS(sprintf("data/%s_trajectories.rds", name)) %>%
-        filter(panel == !!panel, model == !!model) %>%
-        mutate(key = key, resp = resp)
-    })
+    # the series of the model that wins each cell, for one line of analysis
+    winners <- function(name) {
+      win <- readRDS(sprintf("data/%s_skill.rds", name)) %>%
+        filter(best) %>%
+        select(part, model)
+      s <- readRDS(sprintf("data/%s_trajectories.rds", name)) %>%
+        inner_join(inner_join(ROWS, win, by = "part"), by = c("panel", "model"))
+      stopifnot(setequal(s$panel, ROWS$panel))
+      s
+    }
+    all_pred <- winners("total_biomass")
+    refined <- winners("total_biomass_calibrated")
 
-    # ---- figure: one row per panel, trajectory left, mean series right ----------------------------
-    # Goldfinch palette: observed the dark step of the gold ramp, predicted gold
-    OBS <- "#68481F"
-    PRD <- "#E09A42"
-    YRS <- range(ser$year)
-    BOUND <- (max(ser$year[ser$set == "train"]) +
-      min(ser$year[ser$set == "test"])) /
+    # Goldfinch palette: observed the dark step of the gold ramp, the predictions its two lighter
+    # steps
+    SERIES <- c("Observed", "Predicted, all predictors", "Predicted, refined predictors")
+    COLS <- setNames(c("#68481F", "#A26F30", "#E09A42"), SERIES)
+    LINES <- setNames(c("solid", "21", "solid"), SERIES)
+    SHAPES <- setNames(c(16, 21, 16), SERIES)
+    YRS <- range(all_pred$year)
+    BOUND <- (max(all_pred$year[all_pred$set == "train"]) +
+      min(all_pred$year[all_pred$set == "test"])) /
       2
 
+    # one panel: k the trajectory, v the view ("trajectory" left, "mean" right)
     one_panel <- function(k, v) {
-      s <- filter(ser, key == k, view == v)
-      ylab <- if (v == "trajectory") {
-        sprintf("Component trajectory\n(%s)", tolower(s$resp[1]))
-      } else {
-        sprintf("Mean %s", tolower(s$resp[1]))
-      }
-      # the response is named on the y axis; the strip carries panel, model and skill
-      ttl <- sprintf(
-        "%s, %s (prediction skill %+.2f)",
-        s$panel[1],
-        MLAB[[s$model[1]]],
-        s$skill[1]
+      a <- filter(all_pred, panel == k, view == v)
+      r <- filter(refined, panel == k, view == v)
+      # both lines of analysis are scored on the same rows
+      stopifnot(identical(a$year, r$year), all.equal(a$Observed, r$Observed))
+      strip <- sprintf(
+        "%s\nAll: %s %+.2f   Refined: %s %+.2f",
+        k,
+        MLAB[[a$model[1]]],
+        a$skill[1],
+        MLAB[[r$model[1]]],
+        r$skill[1]
       )
-      s %>%
-        select(year, Observed, Predicted) %>%
+      ylab <- if (v == "trajectory") {
+        "Component trajectory\n(total biomass)"
+      } else {
+        "Mean total biomass"
+      }
+      tibble(year = a$year, o = a$Observed, a = a$Predicted, r = r$Predicted) %>%
+        set_names(c("year", SERIES)) %>%
         complete(year = YRS[1]:YRS[2]) %>%
-        pivot_longer(
-          c(Observed, Predicted),
-          names_to = "series",
-          values_to = "val"
-        ) %>%
-        mutate(strip = ttl) %>%
-        ggplot(aes(year, val, colour = series)) +
+        pivot_longer(all_of(SERIES), names_to = "series", values_to = "val") %>%
+        mutate(series = factor(series, SERIES), strip = strip) %>%
+        ggplot(aes(year, val, colour = series, linetype = series, shape = series)) +
         geom_vline(
           xintercept = BOUND,
           linetype = "22",
           colour = "grey45",
           linewidth = 0.7
         ) +
-        geom_line(linewidth = 0.8, na.rm = TRUE) +
-        geom_point(size = 1.7, na.rm = TRUE) +
+        geom_line(linewidth = 0.7, na.rm = TRUE) +
+        geom_point(size = 1.8, fill = "white", na.rm = TRUE) +
         facet_wrap(~strip) +
-        scale_colour_manual(
-          values = c(Observed = OBS, Predicted = PRD),
-          name = NULL
-        ) +
+        scale_colour_manual(values = COLS, name = NULL) +
+        scale_linetype_manual(values = LINES, name = NULL) +
+        scale_shape_manual(values = SHAPES, name = NULL) +
         scale_x_continuous(breaks = seq(2002, 2018, 4), limits = YRS) +
         scale_y_continuous(expand = expansion(mult = c(0.08, 0.08))) +
         labs(x = NULL, y = ylab) +
@@ -1227,13 +1231,14 @@ if (want(5)) {
         theme(
           panel.grid.minor = element_blank(),
           strip.background = element_rect(fill = "grey95", colour = "grey80"),
-          strip.text = element_text(size = 8.5)
+          strip.text = element_text(size = 7.5)
         )
     }
 
+    # one row per trajectory, component left, mean series right
     g <- wrap_plots(
       unlist(
-        lapply(ROWS$key, function(k) {
+        lapply(ROWS$panel, function(k) {
           list(one_panel(k, "trajectory"), one_panel(k, "mean"))
         }),
         recursive = FALSE
@@ -1242,18 +1247,11 @@ if (want(5)) {
     ) +
       plot_layout(guides = "collect", axes = "collect_x") +
       plot_annotation(
-        title = "Trajectory predictions",
+        title = "Trajectory predictions with all and with refined predictors",
         theme = theme(plot.title = element_text(size = 11))
       ) &
       theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
-    ggsave(
-      "figures/fig5.png",
-      g,
-      width = 180,
-      height = 165,
-      units = "mm",
-      dpi = 300
-    )
-    ggsave("figures/fig5.pdf", g, width = 180, height = 165, units = "mm")
+    ggsave("figures/fig5.png", g, width = 180, height = 180, units = "mm", dpi = 300)
+    ggsave("figures/fig5.pdf", g, width = 180, height = 180, units = "mm")
   }))
 }

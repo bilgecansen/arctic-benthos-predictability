@@ -1,10 +1,11 @@
 # 06  Total biomass after calibration
 #
-# A separate line of analysis, drawn only in fig3b. Fourth-root total biomass through the same five
-# models as 04 (rf_static, rf_dynamic, rf_svc, gam_static, gam_dynamic), trained on 2000-2012 and
-# predicted for 2013-2019, with four more environmental variables removed from every model
-# (CAL_DROP): integrated chl a, silt and clay, bottom temperature and silicate. Everything else is
-# as in 04: the same rows, inclusion criteria, model settings and skill.
+# A separate line of analysis, drawn in fig3b and, next to 04's predictions, in fig5. Fourth-root
+# total biomass through the same five models as 04 (rf_static, rf_dynamic, rf_svc, gam_static,
+# gam_dynamic), trained on 2000-2012 and predicted for 2013-2019, with four more environmental
+# variables removed from every model (CAL_DROP): integrated chl a, silt and clay, bottom
+# temperature and silicate. Everything else is as in 04: the same rows, inclusion criteria, model
+# settings and skill.
 #
 # Input   data/dbo_class.csv                              the "Total" rows
 #         data/decomp_dbo_traintest.rds                   from 01, via setup_env()
@@ -14,6 +15,8 @@
 #         data/total_biomass_calibrated_skill.rds         skill per model and part, with the best
 #                                                         model
 #         data/total_biomass_calibrated_bias.rds          bias per model
+#         data/total_biomass_calibrated_trajectories.rds  observed and predicted trajectories
+#                                                         per model (fig5)
 #
 # Models, inclusion criteria and skill are defined in scripts/functions.R.
 
@@ -30,3 +33,15 @@ d <- rd("dbo_class.csv") %>%
 res <- fit_response(d, rung = "total", col = "biomass", resp = fourth, E = E)
 
 save_response(res, "total_biomass_calibrated")
+
+save_result(
+  trajectory_series(
+    d,
+    col = "biomass",
+    resp = fourth,
+    E = E,
+    preds = res$preds
+  ),
+  "total_biomass_calibrated",
+  "trajectories"
+)
