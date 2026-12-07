@@ -73,10 +73,10 @@ The five models differ only in how the environment enters:
 | model | trained on | predicts with |
 |---|---|---|
 | RF static | station means of the environment | each year's raw values in the same slots |
-| RF dynamic | raw yearly values | raw yearly values |
+| RF dynamic | raw annual values | raw annual values |
 | RF decomposed | spatial, global, regional and residual parts, plus ice breakup's three temporal parts | the same parts |
 | GAM static | station means of the environment | each year's raw values in the same slots |
-| GAM dynamic | raw yearly values, plus a smooth of position | raw yearly values |
+| GAM dynamic | raw annual values, plus a smooth of position | raw annual values |
 
 - **Shared terms.** Every model includes depth, and the forests also include latitude and longitude.
 - **Phosphate** is excluded from all models.
@@ -90,7 +90,7 @@ The five models differ only in how the environment enters:
 | figure | content |
 |---|---|
 | 1 | study area: stations and regions |
-| 2 | decomposing prediction skill, step by step, on a made-up example rather than data (nine stations, three per region, seven years; `toy_example()` in `functions.R`): how the observations are split into the spatial distribution and the global, regional and station trajectories, and how each part of the predictions is compared with the same part of the observations |
+| 2 | analysis workflow, as a diagram in four steps on a made-up example rather than data (nine stations, three per region; `toy_example()` in `functions.R`): the station time series and their split into training and test years; the five models and their predictions for every station in every test year; the split of the predictions into the spatial distribution and the global, regional and station trajectories; and the same split of each variable's SHAP values, which gives its contribution to the prediction skill of each part. Grid shades are stretched so that the small parts stay visible, and the bars of the regional trajectory pool the three regions |
 | 3 | prediction skill by part of the decomposition, in two rows. a: every response, best model per cell. b: potential prediction skill of total biomass with refined predictors, all five models, with integrated chl a, silt and clay, bottom temperature and silicate removed (script 06); axis cut at −0.2. In both rows only values significant in the randomization test (07 for a, 07b for b) are drawn at full strength; values not significant, and values at or below zero, which are not tested, are faded |
 | 4 | top: spatial distribution, observed against predicted station means, of total biomass and family richness, best model per panel from figure 3a; bottom: bias of each model for all four responses, as a percentage of the observed mean |
 | 5 | total biomass trajectories, best model per panel from figure 3a: global trajectory and the DBO 1 and DBO 2 regional trajectories; observed in every year, predicted in the test years |

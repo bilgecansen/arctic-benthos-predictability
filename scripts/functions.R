@@ -621,30 +621,48 @@ bias_of <- function(preds) {
 
 # An illustrative example (fig2) -------------------------------------------------------
 
-# A made-up example for fig2, which explains the decomposition: nine stations, three in each of
-# three regions, over seven years. NOT DATA. The observations are a grand mean plus a station
-# effect, a year effect shared by all stations, a year effect of each region and noise. The
-# predictions recover these to different degrees (most of the station and shared year effects,
-# region 1's year effect well, region 2's partly, region 3's the wrong way round, and little of
-# the noise), so the figure shows parts predicted well and parts predicted poorly. The parts and
-# the skill come from the same four_parts() and part_ss() as the analysis.
+# The made-up numbers behind fig2, the workflow diagram. NOT DATA. Nine stations, three in each
+# of three regions, over nine training years and seven test years.
+#
+# PREDICTIONS. The observations of the test years are a grand mean plus a station effect, a year
+# effect shared by all stations, a year effect of each region and noise. The predictions recover
+# these to different degrees: most of the station and shared year effects, region 1's year effect
+# well, region 2's partly, region 3's the wrong way round, and little of the noise.
+#
+# SHAP VALUES. Two made-up variables. Each carries a share of every part of the predictions, and
+# the shares of a part add up to one, so the two variables' values add up to the predictions
+# minus their mean, as SHAP values add up to the predictions minus a baseline. Variable 1 carries
+# most of the spatial distribution and variable 2 most of the trajectories.
+#
+# The parts come from the analysis's own four_parts(), and a variable's contribution to the skill
+# of a part is calculated as in shap_attribution(), except that the three regions are pooled.
+#
+# SERIES. The time series of the diagram's first step, for the four stations it draws: an
+# ecological response, whose test years are the observations above, and an environmental
+# variable. Every series is centred on its own mean.
 #
 # Inputs
 #   none
 # Output
 #   a list with three elements:
-#     rows      a tibble with one row per station and year, and columns stn ("S1" to "S9"),
-#               reg ("1", "2" or "3"), year (1 to 7), y and p (the made-up observation and
-#               prediction), and the four parts of each: od, og, or, os (observed spatial,
-#               global, regional and station parts) and pd, pg, pr, ps (predicted)
-#     skill     the skill of each part, a numeric vector named by PARTS
-#     bias      the bias, in percent of the observed mean
+#     grids     a tibble with one row per grid, station and test year, and columns
+#                 what      "Predictions", "Variable 1" or "Variable 2" (its SHAP values)
+#                 part      "total" (minus its mean), "spatial", "global", "regional" or "station"
+#                 station   1 to 9
+#                 region    1 to 3
+#                 year      1 to 7
+#                 v         the value; within what, the four parts add up to the total
+#     contrib   a tibble with one row per part and variable, and columns part, var ("Variable 1"
+#               or "Variable 2") and contrib; within a part they add up to its skill
+#     series    a tibble with one row per series and year, and columns kind ("response" or
+#               "environment"), station (1, 2, 3 or 9), t (1 to 9 training years, 10 to 16 test
+#               years) and v
 toy_example <- function() {
   set.seed(3)
-  d <- expand_grid(i = 1:9, year = 1:7) %>%
-    mutate(stn = paste0("S", i), reg = as.character(rep(1:3, each = 3)[i]))
-  station <- c(-1.4, -0.8, -0.3, -0.5, 0.2, 0.6, 0.3, 0.9, 1.5)
-  station_p <- 0.8 * station + c(0.35, -0.25, 0.1, 0.3, -0.35, 0.05, 0.15, -0.1, -0.2)
+  d <- expand_grid(station = 1:9, year = 1:7) %>%
+    mutate(region = rep(1:3, each = 3)[station])
+  effect <- c(-1.4, -0.8, -0.3, -0.5, 0.2, 0.6, 0.3, 0.9, 1.5)
+  effect_p <- 0.8 * effect + c(0.35, -0.25, 0.1, 0.3, -0.35, 0.05, 0.15, -0.1, -0.2)
   shared <- c(-0.5, 0.2, 0.6, -0.1, 0.4, -0.6, 0)
   regional <- rbind(
     c(0.35, -0.25, 0.1, 0.4, -0.35, -0.1, -0.15),
@@ -653,42 +671,64 @@ toy_example <- function() {
   )
   recovered <- c(0.9, 0.4, -0.5) # how much of each region's year effect is predicted
   noise <- rnorm(nrow(d), 0, 0.15)
-  ry <- cbind(as.integer(d$reg), d$year)
-  d <- d %>%
-    mutate(
-      y = 5 + station[i] + shared[year] + regional[ry] + noise,
-      p = 4.75 +
-        station_p[i] +
-        0.7 * shared[year] +
-        recovered[as.integer(reg)] * regional[ry] +
-        0.2 * noise +
-        rnorm(nrow(d), 0, 0.12)
-    )
-  qy <- four_parts(d$y, d$stn, d$year, d$reg)
-  qp <- four_parts(d$p, d$stn, d$year, d$reg)
-  rows <- d %>%
-    transmute(
-      stn,
-      reg,
-      year,
-      y,
-      p,
-      od = qy$spatial,
-      og = qy$global,
-      or = qy$regional,
-      os = qy$station,
-      pd = qp$spatial,
-      pg = qp$global,
-      pr = qp$regional,
-      ps = qp$station
-    )
-  skill <- 1 -
-    part_ss(d$y - d$p, d$stn, d$year, d$reg) / part_ss(d$y, d$stn, d$year, d$reg)
-  list(
-    rows = rows,
-    skill = setNames(skill, PARTS),
-    bias = 100 * (mean(d$p) - mean(d$y)) / mean(d$y)
+  ry <- cbind(d$region, d$year)
+  y <- 5 + effect[d$station] + shared[d$year] + regional[ry] + noise
+  p <- 4.75 +
+    effect_p[d$station] +
+    0.7 * shared[d$year] +
+    recovered[d$region] * regional[ry] +
+    0.2 * noise +
+    rnorm(nrow(d), 0, 0.12)
+  parts <- function(v) four_parts(v, d$station, d$year, d$region)
+  qy <- parts(y)
+  qp <- parts(p)
+
+  # the share of each part of the predictions that each variable carries
+  share <- list(
+    "Variable 1" = c(spatial = 0.88, global = -0.12, regional = 0.25, station = 0.5),
+    "Variable 2" = c(spatial = 0.12, global = 1.12, regional = 0.75, station = 0.5)
   )
+  shap <- map(share, function(s) {
+    reduce(map(names(qp), function(k) s[[k]] * qp[[k]]), `+`)
+  })
+  stopifnot(max(abs(reduce(shap, `+`) - (p - mean(p)))) < 1e-8)
+
+  grids <- imap_dfr(c(list(Predictions = p - mean(p)), shap), function(v, what) {
+    imap_dfr(c(list(total = v), parts(v)), function(z, part) {
+      mutate(d, what = what, part = part, v = z)
+    })
+  })
+
+  contrib <- expand_grid(part = names(qp), var = names(shap)) %>%
+    mutate(
+      contrib = map2_dbl(part, var, function(k, j) {
+        gj <- parts(shap[[j]])[[k]]
+        (2 * sum(qy[[k]] * gj) - sum(gj * qp[[k]])) / sum(qy[[k]]^2)
+      })
+    )
+  skill <- map2_dbl(qy, qp, function(a, b) 1 - sum((a - b)^2) / sum(a^2))
+  stopifnot(max(abs(tapply(contrib$contrib, contrib$part, sum)[names(skill)] - skill)) < 1e-8)
+
+  set.seed(8)
+  drawn <- c(1, 2, 3, 9)
+  before <- c(0.35, -0.25, 0.4, 0.05, -0.5, 0.3, -0.1, 0.4, -0.05)
+  wave <- c(0.1, 0.5, 0.2, -0.3, -0.5, 0, 0.4, 0.1, -0.4, -0.5, 0, 0.5, 0.1, -0.2, 0.5, 0.3)
+  response <- bind_rows(
+    expand_grid(station = drawn, t = 1:9) %>%
+      mutate(v = before[t] + rnorm(n(), 0, 0.25)),
+    d %>%
+      mutate(t = year + 9, v = y - mean(y) - qy$spatial) %>%
+      filter(station %in% drawn) %>%
+      select(station, t, v)
+  )
+  environment <- expand_grid(station = drawn, t = 1:16) %>%
+    mutate(v = wave[t] + rnorm(n(), 0, 0.2))
+  series <- bind_rows(response = response, environment = environment, .id = "kind") %>%
+    group_by(kind, station) %>%
+    mutate(v = v - mean(v)) %>%
+    ungroup()
+
+  list(grids = grids, contrib = contrib, series = series)
 }
 
 # Trajectories ------------------------------------------------------------------------

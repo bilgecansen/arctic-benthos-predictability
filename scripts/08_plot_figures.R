@@ -1,7 +1,7 @@
 # Paper figures 1-6, all in one script.
 #
 #   fig1   study area map
-#   fig2   decomposing prediction skill, as a recipe       (a made-up example, not data)
+#   fig2   analysis workflow, as a diagram                 (a made-up example, not data)
 #   fig3   skill by decomposition part: a, best model per cell; b, total biomass with refined
 #          predictors (all five models; script 06)
 #   fig4   spatial distribution, observed vs predicted     (total biomass, family richness),
@@ -17,9 +17,8 @@
 #
 # Each figure runs in its own local() scope, so no name leaks from one section to the next.
 # NOTHING IS FITTED OR SCORED HERE: every number a figure shows is read from a saved table. The
-# only calculations are what a plot needs (yearly and regional means for fig2, axis limits). The
-# one exception is fig2, a made-up example, which is built when it is drawn by toy_example() in
-# functions.R.
+# only calculations are what a plot needs (station means for fig4, axis limits). The one exception
+# is fig2, a made-up example, which is built when it is drawn by toy_example() in functions.R.
 # Inputs are data/dbo_env.csv (fig1) and the tables written by scripts 02-07b: each response's
 # predictions, skill (with the best model per part), bias, trajectories and SHAP
 # attribution, the calibrated total biomass skill (06), and the two randomization tests. The
@@ -371,343 +370,383 @@ if (want(1)) {
 }
 
 # ==============================================================================================
-# fig2  Decomposing prediction skill: the method as a recipe
+# fig2  Analysis workflow
 # ==============================================================================================
 #
-# A methods figure. It explains how prediction skill is decomposed, ON A MADE-UP EXAMPLE, NOT
-# DATA: nine stations, three in each of three regions, over seven years (toy_example() in
-# functions.R). The made-up predictions recover each part to a different degree, so the reader
-# sees parts predicted well and parts predicted poorly.
+# A methods diagram, ON A MADE-UP EXAMPLE, NOT DATA: nine stations, three in each of three
+# regions (toy_example() in functions.R). Four steps, read top to bottom:
 #
-# One row per step, read top to bottom:
-#   1  the observations; remove the grand mean (the level, whose gap is the bias)
-#   2  average each station over its years: the spatial distribution
-#   3  remove the station means, then average all stations in each year: the global trajectory
-#   4  remove the global trajectory, then average each region in each year: the regional
-#      trajectory
-#   5  the spatiotemporal residuals at the station level: the station trajectory
+#   1  Data. Time series at every station, ecological responses (gold) and environmental variables
+#      (brown), split into training and test years. Four stations are drawn, one row each.
+#   2  Models and predictions. The five models, with fig3's symbols and the environmental values
+#      each one uses in training and test years, and what they all return: one value for every
+#      station in every test year, drawn as a station x year grid.
+#   3  Prediction decomposition. The same grid as the sum of its four parts. The text under each
+#      grid says how the part is taken from the residuals of the one before it.
+#   4  SHAP decomposition. The SHAP values of each variable are a station x year grid too, split
+#      into the same four parts, in the same columns. The bars are each variable's contribution to
+#      the prediction skill of the part above them.
 #
-# Left column, decomposing the observations: the nine stations as thin lines, and what the step
-# produces as thicker, slightly transparent lines. Right column, decomposed observations vs
-# decomposed predictions, with the prediction error shaded. The example is complete (every station
-# in every year), so the averages drawn are exactly the sequential least-squares projections of
-# four_parts().
+# ONE COLOUR SCALE FOR EVERY GRID, gold for high and brown for low. Values are raised to the power
+# 0.6, sign kept, so that the small parts stay visible: the shades are not proportional to the
+# values.
 #
-# The parts, skill and bias come from toy_example(), which uses the analysis's own four_parts()
-# and part_ss(). The yearly and regional means drawn are averages of those parts.
+# The whole figure is drawn on one canvas, with coordinates in mm from the bottom left corner.
 #
 # Output: figures/fig2.{png,pdf}
 
 if (want(2)) {
   invisible(local({
-    COLR <- c("Region 1" = "#E09A42", "Region 2" = "#A26F30", "Region 3" = "#68481F") # as fig1
-    OBS <- "#3B2A14" # observed: near-black brown
-    PRD <- "#E09A42" # predicted: gold
-    GAP <- "#E9D9BF" # the prediction error between them
-    ONE <- "S1" # the station shown for the station trajectory
-
-    # the made-up example: its parts, the skill of each part and the bias
     source("scripts/functions.R", local = TRUE)
     ex <- toy_example()
-    sk <- ex$skill
-    r <- ex$rows %>%
-      mutate(
-        region = paste("Region", reg),
-        anom1 = y - mean(y) - od, # after removing station means
-        anom2 = anom1 - og # after removing the global trajectory
-      )
-    sh <- r # every station is drawn
 
     # ---- look -------------------------------------------------------------------
-    TXT <- 3.2 # annotation text size (mm)
-    YR <- scale_x_continuous(
-      breaks = c(1, 7),
-      labels = c("year 1", "year 7"),
-      expand = expansion(mult = 0.04)
-    )
-    theme_ill <- theme_void(base_size = 9.5) +
-      theme(
-        axis.line.x = element_line(colour = "grey70", linewidth = 0.3),
-        axis.text.x = element_text(size = 8, colour = "grey40", margin = margin(t = 2)),
-        plot.title = element_text(size = 10, face = "bold", hjust = 0, margin = margin(b = 1)),
-        plot.subtitle = element_text(
-          size = 8.8,
-          colour = "grey25",
-          hjust = 0,
-          lineheight = 1,
-          margin = margin(b = 3)
-        ),
-        plot.margin = margin(5, 6, 5, 6),
-        legend.position = "none"
-      )
-    zero <- geom_hline(yintercept = 0, colour = "grey85", linewidth = 0.3)
+    W <- 180
+    H <- 230
+    GOLD <- "#E09A42"
+    DARK <- "#68481F"
+    MID <- "#F2F0EF"
+    INK <- "grey15"
+    SUB <- "grey25"
+    PALE <- "grey40"
 
-    # ---- left: decomposing the observations ---------------------------------------
-    gm <- mean(r$y)
-    L1 <- ggplot(sh, aes(year, y, group = stn, colour = region)) +
-      geom_hline(yintercept = gm, linetype = "22", colour = "grey35", linewidth = 0.4) +
-      geom_line(linewidth = 0.5) +
+    # text, with its size in points
+    txt <- function(
+      x,
+      y,
+      label,
+      size = 8.8,
+      colour = SUB,
+      face = "plain",
+      hjust = 0,
+      vjust = 1,
+      angle = 0
+    ) {
       annotate(
         "text",
-        x = 7.3,
-        y = gm,
-        label = "grand\nmean",
-        hjust = 0,
-        size = TXT * 0.9,
-        colour = "grey35",
-        lineheight = 0.9
-      ) +
-      scale_colour_manual(values = COLR) +
-      YR +
-      coord_cartesian(xlim = c(1, 8.4), clip = "off") +
-      labs(title = "1  Observations", subtitle = "Remove the grand mean\n") +
-      theme_ill
-
-    L2 <- ggplot(sh, aes(year, y - gm, group = stn, colour = region)) +
-      zero +
-      geom_line(linewidth = 0.4, alpha = 0.35) +
-      geom_line(aes(y = od), linewidth = 1.3) +
-      scale_colour_manual(values = COLR) +
-      YR +
-      labs(
-        title = "2  Spatial distribution",
-        subtitle = "Average each station over its years\n"
-      ) +
-      theme_ill
-
-    # yearly means of the global part, observed and predicted
-    glob <- r %>%
-      group_by(year) %>%
-      summarise(og = mean(og), pg = mean(pg), .groups = "drop")
-    L3 <- ggplot(sh, aes(year, anom1, group = stn, colour = region)) +
-      zero +
-      geom_line(linewidth = 0.4, alpha = 0.35) +
-      geom_line(
-        data = glob,
-        aes(year, og),
-        inherit.aes = FALSE,
-        linewidth = 1.3,
-        colour = OBS
-      ) +
-      scale_colour_manual(values = COLR) +
-      YR +
-      labs(
-        title = "3  Global trajectory",
-        subtitle = "Remove the station means, then average\nall stations in each year"
-      ) +
-      theme_ill
-
-    # yearly means of each region's regional part, observed and predicted
-    reg <- r %>%
-      group_by(region, year) %>%
-      summarise(or = mean(or), pr = mean(pr), .groups = "drop")
-    L4 <- ggplot(sh, aes(year, anom2, group = stn, colour = region)) +
-      zero +
-      geom_line(linewidth = 0.4, alpha = 0.35) +
-      geom_line(
-        data = reg,
-        aes(year, or, group = region, colour = region),
-        linewidth = 1.3
-      ) +
-      scale_colour_manual(values = COLR) +
-      YR +
-      labs(
-        title = "4  Regional trajectory",
-        subtitle = "Remove the global trajectory, then average\neach region in each year"
-      ) +
-      theme_ill
-
-    L5 <- ggplot(sh, aes(year, os, group = stn, colour = region)) +
-      zero +
-      geom_line(linewidth = 0.6) +
-      scale_colour_manual(values = COLR) +
-      YR +
-      labs(
-        title = "5  Station trajectory",
-        subtitle = "Spatiotemporal residuals at the station level\n"
-      ) +
-      theme_ill
-
-    # ---- right: comparing decomposed observations and decomposed predictions -------
-    pm <- mean(r$p)
-    pad <- 0.08 * diff(range(r$y)) # room above and below the two means
-    R1 <- ggplot() +
-      annotate("rect", xmin = 0, xmax = 1, ymin = pm, ymax = gm, fill = GAP) +
-      annotate("segment", x = 0, xend = 1, y = gm, yend = gm, colour = OBS, linewidth = 1.2) +
-      annotate("segment", x = 0, xend = 1, y = pm, yend = pm, colour = PRD, linewidth = 1.2) +
-      annotate("text", x = 1.04, y = gm, label = "observed mean", hjust = 0, size = TXT, colour = OBS) +
-      annotate("text", x = 1.04, y = pm, label = "predicted mean", hjust = 0, size = TXT, colour = PRD) +
-      coord_cartesian(xlim = c(0, 1.65), ylim = c(min(pm, gm) - pad, max(pm, gm) + pad)) +
-      labs(
-        title = sprintf("Bias  %+.0f%% of the observed mean", ex$bias),
-        subtitle = "The difference between the two means\n"
-      ) +
-      theme_ill +
-      theme(axis.line.x = element_blank(), axis.text.x = element_blank())
-
-    # one point per station. The parts are constant within a station up to rounding noise in the
-    # last digits, so they are averaged rather than taken with distinct()
-    ab <- r %>%
-      group_by(stn, region) %>%
-      summarise(od = mean(od), pd = mean(pd), .groups = "drop") %>%
-      arrange(od) %>%
-      mutate(i = row_number())
-    stopifnot(nrow(ab) == 9)
-    R2 <- ggplot(ab, aes(i)) +
-      zero +
-      geom_segment(aes(xend = i, y = od, yend = pd), colour = GAP, linewidth = 2.2) +
-      geom_point(aes(y = od), colour = OBS, size = 1.8) +
-      geom_point(aes(y = pd), colour = PRD, size = 1.8) +
-      labs(
-        title = sprintf("Spatial distribution  prediction skill %+.2f", sk[["ab"]]),
-        subtitle = "Station means, all nine stations,\nordered by the observed"
-      ) +
-      theme_ill +
-      theme(axis.line.x = element_blank(), axis.text.x = element_blank())
-
-    R3 <- ggplot(glob, aes(year)) +
-      zero +
-      geom_ribbon(aes(ymin = pmin(og, pg), ymax = pmax(og, pg)), fill = GAP) +
-      geom_line(aes(y = og), colour = OBS, linewidth = 1.1) +
-      geom_line(aes(y = pg), colour = PRD, linewidth = 1.1) +
-      YR +
-      labs(
-        title = sprintf("Global trajectory  prediction skill %+.2f", sk[["tr_global"]]),
-        subtitle = "Observed and predicted year effects\n"
-      ) +
-      theme_ill
-
-    R4 <- ggplot(reg, aes(year)) +
-      zero +
-      geom_ribbon(aes(ymin = pmin(or, pr), ymax = pmax(or, pr)), fill = GAP) +
-      geom_line(aes(y = or), colour = OBS, linewidth = 0.9) +
-      geom_line(aes(y = pr), colour = PRD, linewidth = 0.9) +
-      facet_wrap(
-        ~ factor(
-          region,
-          levels = names(COLR),
-          labels = sprintf("%s  %+.2f", names(COLR), c(sk[["tr_1"]], sk[["tr_2"]], sk[["tr_3"]]))
-        ),
-        nrow = 1
-      ) +
-      YR +
-      labs(
-        title = "Regional trajectory  prediction skill by region",
-        subtitle = "Observed and predicted departures of each\nregion from the global trajectory"
-      ) +
-      theme_ill +
-      theme(
-        strip.text = element_text(size = 8.3, colour = "grey20", margin = margin(b = 2)),
-        panel.spacing = unit(4, "mm"),
-        axis.text.x = element_blank()
+        x = x,
+        y = y,
+        label = label,
+        size = size / .pt,
+        colour = colour,
+        fontface = face,
+        hjust = hjust,
+        vjust = vjust,
+        angle = angle,
+        lineheight = 0.95
       )
-
-    one <- filter(r, stn == ONE)
-    R5 <- ggplot(one, aes(year)) +
-      zero +
-      geom_ribbon(aes(ymin = pmin(os, ps), ymax = pmax(os, ps)), fill = GAP) +
-      geom_line(aes(y = os), colour = OBS, linewidth = 1.1) +
-      geom_line(aes(y = ps), colour = PRD, linewidth = 1.1) +
-      YR +
-      labs(
-        title = sprintf("Station trajectory  prediction skill %+.2f", sk[["st"]]),
-        subtitle = sprintf("Observed and predicted, one station (%s)\n", ONE)
-      ) +
-      theme_ill
-
-    # ---- column heads, arrows and the formula ---------------------------------------
-    arrow_p <- ggplot() +
+    }
+    step_title <- function(y, label) txt(4, y, label, 10, "black", "bold")
+    arr <- function(x, y, xend, yend) {
       annotate(
         "segment",
-        x = 0,
-        xend = 1,
-        y = 0,
-        yend = 0,
+        x = x,
+        y = y,
+        xend = xend,
+        yend = yend,
         colour = "grey55",
         linewidth = 0.5,
         arrow = arrow(length = unit(1.6, "mm"), type = "closed")
-      ) +
-      coord_cartesian(xlim = c(-0.1, 1.1), ylim = c(-1, 1)) +
-      theme_void()
-
-    # both column titles hang from the same top line; the note and the legend sit below them
-    head_l <- ggplot() +
-      annotate(
-        "text",
-        x = 0,
-        y = 1,
-        label = "Decomposing observations",
-        hjust = 0,
-        vjust = 1,
-        size = TXT * 1.15,
-        fontface = "bold"
-      ) +
-      annotate(
-        "text",
-        x = 0,
-        y = -0.87,
-        label = "(nine stations, three per region; colours are the regions)",
-        hjust = 0,
-        size = TXT * 0.95,
-        colour = "grey25"
-      ) +
-      coord_cartesian(xlim = c(0, 1), ylim = c(-1, 1), clip = "off") +
-      theme_void()
-    head_r <- ggplot() +
-      annotate(
-        "text",
-        x = 0,
-        y = 1,
-        label = "Decomposed observations\nvs decomposed predictions",
-        hjust = 0,
-        vjust = 1,
-        size = TXT * 1.15,
-        fontface = "bold",
-        lineheight = 0.95
-      ) +
-      annotate("segment", x = 0, xend = 0.06, y = -0.87, yend = -0.87, colour = OBS, linewidth = 1.1) +
-      annotate("text", x = 0.08, y = -0.87, label = "observed", hjust = 0, size = TXT * 0.95) +
-      annotate("segment", x = 0.27, xend = 0.33, y = -0.87, yend = -0.87, colour = PRD, linewidth = 1.1) +
-      annotate("text", x = 0.35, y = -0.87, label = "predicted", hjust = 0, size = TXT * 0.95) +
-      annotate("rect", xmin = 0.56, xmax = 0.62, ymin = -1.02, ymax = -0.72, fill = GAP) +
-      annotate("text", x = 0.64, y = -0.87, label = "prediction error", hjust = 0, size = TXT * 0.95) +
-      coord_cartesian(xlim = c(0, 1), ylim = c(-1, 1), clip = "off") +
-      theme_void()
-    foot <- ggplot() +
-      annotate(
-        "text",
-        x = 0,
-        y = 0,
-        label = paste0(
-          "'Prediction skill of each part  =  1 '-' '*",
-          "sum((observed - predicted)^2, '', '')*' / '*sum(observed^2, '', '')"
-        ),
-        parse = TRUE,
-        hjust = 0,
-        size = TXT * 1.05,
-        colour = "grey15"
-      ) +
-      coord_cartesian(xlim = c(0, 1), clip = "off") +
-      theme_void()
-
-    g <- wrap_plots(
-      head_l, plot_spacer(), head_r,
-      L1, arrow_p, R1,
-      L2, arrow_p, R2,
-      L3, arrow_p, R3,
-      L4, arrow_p, R4,
-      L5, arrow_p, R5,
-      foot, plot_spacer(), plot_spacer(),
-      ncol = 3,
-      widths = c(1, 0.1, 1.25),
-      heights = c(0.7, 1, 1, 1, 1, 1, 0.25)
-    ) +
-      plot_annotation(
-        title = "Decomposing prediction skill",
-        theme = theme(plot.title = element_text(size = 13, face = "bold", margin = margin(b = 4)))
       )
-    ggsave("figures/fig2.png", g, width = 180, height = 230, units = "mm", dpi = 300)
-    ggsave("figures/fig2.pdf", g, width = 180, height = 230, units = "mm")
+    }
+
+    # one station x year grid with its lower left corner at (x0, y0): station 1 at the top, and a
+    # gap between the regions
+    RG <- 0.35 # the gap, in rows
+    ROWS <- 9 + 2 * RG
+    tiles <- function(what, part, x0, y0, w, h) {
+      ex$grids %>%
+        filter(what == !!what, part == !!part) %>%
+        mutate(
+          xmin = x0 + (year - 1) * w / 7,
+          xmax = x0 + year * w / 7,
+          ymax = y0 + h - (station - 1 + (region - 1) * RG) * h / ROWS,
+          ymin = y0 + h - (station + (region - 1) * RG) * h / ROWS
+        )
+    }
+
+    # ---- 1 Data -----------------------------------------------------------------
+    PY <- 176 # the foot, height and width of the two panels
+    PH <- 25
+    PW <- 68
+    SLOT <- c("1" = 1, "2" = 2, "3" = 3, "9" = 5) # the row of each station; row 4 is the dots
+    panel <- function(kind, x, head, vars, col) {
+      x0 <- x + 14 # the station names stand left of the series
+      bound <- x0 + 2 + 8.5 / 15 * (PW - 4) # between the training and the test years
+      mid <- function(slot) PY + PH - (slot - 0.5) * PH / 5
+      d <- ex$series %>%
+        filter(kind == !!kind) %>%
+        mutate(
+          xx = x0 + 2 + (t - 1) / 15 * (PW - 4),
+          yy = mid(SLOT[as.character(station)]) + v / max(abs(v)) * 2.3
+        )
+      list(
+        txt(x, 209.5, head, 8.8, INK, "bold"),
+        txt(x, 205.6, vars, 8, PALE),
+        annotate("rect", xmin = bound, xmax = x0 + PW, ymin = PY, ymax = PY + PH, fill = MID),
+        geom_line(data = d, aes(xx, yy, group = station), colour = col, linewidth = 0.6),
+        geom_point(data = d, aes(xx, yy), colour = col, size = 0.8),
+        annotate(
+          "segment",
+          x = bound,
+          xend = bound,
+          y = PY,
+          yend = PY + PH,
+          linetype = "22",
+          colour = "grey45",
+          linewidth = 0.5
+        ),
+        annotate(
+          "segment",
+          x = x0,
+          xend = x0 + PW,
+          y = PY,
+          yend = PY,
+          colour = "grey70",
+          linewidth = 0.3
+        ),
+        txt(x, mid(SLOT), paste("Station", names(SLOT)), 8, INK, vjust = 0.5),
+        # stations 4 to 8 are not drawn
+        annotate("point", x = x + 6, y = mid(4) + c(-1.2, 0, 1.2), size = 0.5, colour = INK),
+        txt((x0 + bound) / 2, PY - 1.2, "training years", 8, PALE, hjust = 0.5),
+        txt((bound + x0 + PW) / 2, PY - 1.2, "test years", 8, PALE, hjust = 0.5)
+      )
+    }
+    g <- ggplot() +
+      txt(4, H - 2, "Analysis workflow", 13, "black", "bold") +
+      step_title(219.5, "1  Data") +
+      txt(4, 215, "Time series at every station, split into training years and test years") +
+      panel(
+        "response",
+        4,
+        "Ecological responses",
+        "family, class and total biomass; family richness",
+        GOLD
+      ) +
+      panel(
+        "environment",
+        94,
+        "Environmental variables",
+        "temperature, salinity, chlorophyll, nutrients, sediment, sea ice",
+        DARK
+      ) +
+      arr(90, 171, 90, 166.5)
+
+    # ---- 2 Models and predictions -------------------------------------------------
+    STATIC <- c("station means", "annual values")
+    DYNAMIC <- c("annual values", "annual values")
+    PARTS4 <- c("decomposed values", "decomposed values")
+    uses <- rbind(
+      rf_static = STATIC,
+      rf_dynamic = DYNAMIC,
+      rf_svc = PARTS4,
+      gam_static = STATIC,
+      gam_dynamic = DYNAMIC
+    )
+    my <- 143.5 - (0:4) * 5 # the five models' lines
+    GX <- 124 # the predictions' grid
+    GY <- 124.5
+    G2W <- 34
+    G2H <- 25
+    t2 <- tiles("Predictions", "total", GX, GY, G2W, G2H)
+    one <- filter(t2, station == 5, year == 5) # the cell marked as one station-year
+    oy <- (one$ymin + one$ymax) / 2
+    g <- g +
+      step_title(164.5, "2  Models and predictions") +
+      txt(
+        4,
+        160,
+        "Five models are fitted to the training years and predict every station in every test year"
+      ) +
+      txt(35, 153.7, "environment in\ntraining years", 8, PALE) +
+      txt(66, 153.7, "environment in\ntest years", 8, PALE) +
+      annotate("point", x = 5.5, y = my, shape = MSHAPE[rownames(uses)], size = 2.4) +
+      txt(9, my, MLAB[rownames(uses)], 8.8, INK, vjust = 0.5) +
+      txt(35, my, uses[, 1], 8.5, vjust = 0.5) +
+      txt(66, my, uses[, 2], 8.5, vjust = 0.5) +
+      arr(95.5, 133.5, 102.5, 133.5) +
+      txt(GX, 154.5, "Spatiotemporal predictions", 8.8, INK, "bold") +
+      txt(106.5, GY + G2H / 2, "stations", 8, PALE, hjust = 0.5, vjust = 0.5, angle = 90) +
+      txt(
+        GX - 1.5,
+        GY + G2H - (c(1.5, 4.5, 7.5) + (0:2) * RG) * G2H / ROWS,
+        paste("Region", 1:3),
+        8,
+        PALE,
+        hjust = 1,
+        vjust = 0.5
+      ) +
+      txt(GX + G2W / 2, GY - 1.2, "test years", 8, PALE, hjust = 0.5) +
+      arr(90, 118, 90, 113.5)
+
+    # ---- 3 Prediction decomposition ---------------------------------------------------
+    # steps 3 and 4 share five columns: the whole, then its four parts
+    COLS <- c(total = 22, spatial = 54, global = 86, regional = 118, station = 150)
+    GW <- 25 # the width and height of their grids
+    GH <- 13
+    Y3 <- 80.5 # the foot of step 3's grids
+    grid_row <- function(what, y) {
+      imap_dfr(COLS, function(x, part) tiles(what, part, x, y, GW, GH))
+    }
+    heads <- function(first, y) {
+      txt(
+        COLS + GW / 2,
+        y,
+        c(
+          first,
+          "Spatial distribution",
+          "Global trajectory",
+          "Regional trajectory",
+          "Station trajectory"
+        ),
+        8.3,
+        INK,
+        "bold",
+        hjust = 0.5,
+        vjust = 0
+      )
+    }
+    signs <- function(y) {
+      txt(
+        COLS[1:4] + GW + 3.5,
+        y + GH / 2,
+        c("=", "+", "+", "+"),
+        12,
+        hjust = 0.5,
+        vjust = 0.5
+      )
+    }
+    g <- g +
+      step_title(112, "3  Prediction decomposition") +
+      txt(
+        4,
+        107.5,
+        paste0(
+          "Predictions and observations are split into the same four parts, each taken from the ",
+          "residuals of the one\nbefore it. Prediction skill is calculated for each part"
+        )
+      ) +
+      heads("Predictions", Y3 + GH + 1.3) +
+      signs(Y3) +
+      txt(
+        COLS + GW / 2,
+        Y3 - 1.2,
+        c(
+          "Remove the\ngrand mean",
+          "Average each station\nover its years",
+          "Remove the station\nmeans, then average all\nstations in each year",
+          "Remove the global\ntrajectory, then average\neach region in each year",
+          "Spatiotemporal\nresiduals at the\nstation level"
+        ),
+        7.5,
+        PALE,
+        hjust = 0.5
+      ) +
+      arr(90, 69.5, 90, 65)
+
+    # ---- 4 SHAP decomposition -------------------------------------------------------
+    VARS <- c("Variable 1", "Variable 2")
+    Y4 <- c(32.5, 17) # the foot of each variable's grids
+    BY <- c(8.8, 5) # the height of each variable's bar
+    zero <- COLS[-1] + 3.5 # the zero line of each part's bars
+    UNIT <- GW / 1.15 # mm per unit of skill
+    bars <- ex$contrib %>%
+      mutate(
+        x = zero[part],
+        xend = x + contrib * UNIT,
+        y = BY[match(var, VARS)],
+        col = ifelse(contrib > 0, GOLD, DARK)
+      )
+    g <- g +
+      step_title(63.5, "4  Shapley additive explanations (SHAP) decomposition") +
+      txt(
+        4,
+        59,
+        paste0(
+          "Each prediction is also a baseline plus one SHAP value per variable. Each variable's ",
+          "SHAP values are split into\nthe same four parts, which gives its contribution to the ",
+          "prediction skill of each part"
+        )
+      ) +
+      heads("SHAP values", Y4[1] + GH + 1.3) +
+      txt(19.5, Y4 + GH / 2, VARS, 8.3, INK, "bold", hjust = 1, vjust = 0.5) +
+      signs(Y4[1]) +
+      signs(Y4[2]) +
+      map(zero, function(x) arr(x, Y4[2] - 1, x, Y4[2] - 5)) +
+      annotate(
+        "rect",
+        xmin = pmin(bars$x, bars$xend),
+        xmax = pmax(bars$x, bars$xend),
+        ymin = bars$y - 1.5,
+        ymax = bars$y + 1.5,
+        fill = bars$col
+      ) +
+      annotate(
+        "segment",
+        x = zero,
+        xend = zero,
+        y = BY[2] - 2.2,
+        yend = BY[1] + 2.2,
+        linewidth = 0.4
+      ) +
+      txt(51, BY, VARS, 8, hjust = 1, vjust = 0.5) +
+      txt(4, mean(BY), "Contribution to\nprediction skill", 8.3, INK, "bold", vjust = 0.5)
+
+    # ---- the grids, their colour key and the marked cell ------------------------------------
+    all <- bind_rows(
+      t2,
+      grid_row("Predictions", Y3),
+      grid_row(VARS[1], Y4[1]),
+      grid_row(VARS[2], Y4[2])
+    ) %>%
+      mutate(shade = sign(v) * abs(v)^0.6)
+    M <- max(abs(all$shade))
+    KY <- 117
+    key <- tibble(
+      shade = seq(-M, M, length.out = 9),
+      xmin = GX + G2W / 2 - 9 + 0:8 * 2,
+      xmax = xmin + 2
+    )
+    g <- g +
+      geom_rect(
+        data = all,
+        aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax, fill = shade),
+        colour = "white",
+        linewidth = 0.25
+      ) +
+      geom_rect(
+        data = key,
+        aes(xmin = xmin, xmax = xmax, ymin = KY - 1.2, ymax = KY + 1.2, fill = shade)
+      ) +
+      txt(min(key$xmin) - 1.5, KY, "low biomass", 8, PALE, hjust = 1, vjust = 0.5) +
+      txt(max(key$xmax) + 1.5, KY, "high biomass", 8, PALE, vjust = 0.5) +
+      scale_fill_gradient2(
+        low = DARK,
+        mid = MID,
+        high = GOLD,
+        limits = c(-M, M),
+        guide = "none"
+      ) +
+      geom_rect(
+        data = one,
+        aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+        fill = NA,
+        colour = "black",
+        linewidth = 0.6
+      ) +
+      annotate(
+        "segment",
+        x = one$xmax,
+        xend = GX + G2W + 2,
+        y = oy,
+        yend = oy,
+        linewidth = 0.35
+      ) +
+      txt(GX + G2W + 3, oy, "one\nstation-year", 8, INK, vjust = 0.5) +
+      coord_fixed(xlim = c(0, W), ylim = c(0, H), expand = FALSE, clip = "off") +
+      theme_void()
+    ggsave("figures/fig2.png", g, width = W, height = H, units = "mm", dpi = 300, bg = "white")
+    ggsave("figures/fig2.pdf", g, width = W, height = H, units = "mm")
   }))
 }
 
