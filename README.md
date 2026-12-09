@@ -61,9 +61,9 @@ for f in scripts/0*_*.R; do Rscript "$f"; done
 | `06_fit_total_biomass_calibrated.R` | total biomass with refined predictors: the five models of 04 with integrated chl a, silt and clay, bottom temperature and silicate removed from every model; also the observed and predicted trajectories; a separate line of analysis, drawn in figures 4b and 6 | `data/total_biomass_calibrated_{preds,skill,bias,trajectories}.rds` |
 | `07_randomization_test.R` | tests the values of figure 4a that are above zero against their winning model (read from the skill tables) refitted on training data with the response shuffled (1000 shuffles, all cores) | `data/randomization_test.rds` |
 | `07b_randomization_test_calibrated.R` | the same test for figure 4b: every model and part above zero, refitted with the calibrated predictors on training data with the response shuffled (1000 shuffles, all cores) | `data/randomization_test_calibrated.rds` |
-| `08_plot_figures.R` | draws figures 1–6 from the saved tables; computes nothing, except the made-up examples of figures 1 and 3 | `figures/fig1`–`fig6` (`.png`, `.pdf`) |
+| `08_plot_figures.R` | draws figures 1–6 from the saved tables; computes nothing, except the made-up examples of figures 2 and 3 | `figures/fig1`–`fig6` (`.png`, `.pdf`) |
 | `09_make_table.R` | arranges the saved skill and bias of every model in one table; computes nothing | `tables/skill_and_bias.csv` |
-| `functions.R` | the models and every calculation behind the figures (skill, best model, bias, trajectories, SHAP attribution, the made-up examples of figures 1 and 3), shared by scripts 02–08; sourced, not run on its own | — |
+| `functions.R` | the models and every calculation behind the figures (skill, best model, bias, trajectories, SHAP attribution, the made-up examples of figures 2 and 3), shared by scripts 02–08; sourced, not run on its own | — |
 
 `08_plot_figures.R` can draw a subset: `Rscript scripts/08_plot_figures.R 2 4` draws figures 2 and 4.
 
@@ -90,8 +90,8 @@ The five models differ only in how the environment enters:
 
 | figure | content |
 |---|---|
-| 1 | spatiotemporal and site-level predictions, on a made-up example rather than data (nine sites, 20 years each; `concept_example()` in `functions.R`): left, every site-year pooled; right, the same points by site, with each site's own regression line and its mean |
-| 2 | study area: stations and regions |
+| 1 | study area: stations and regions |
+| 2 | spatiotemporal and site-level predictions, on a made-up example rather than data (nine sites, 20 years each; `concept_example()` in `functions.R`): left, every site-year pooled; right, the same points by site, with each site's own regression line and its mean |
 | 3 | analysis workflow, as a diagram in four steps on a made-up example rather than data (nine stations, three per region; `toy_example()` in `functions.R`): the station time series and their split into training and test years; the five models and their predictions for every station in every test year; the split of the predictions into the spatial distribution and the global, regional and station trajectories; and the same split of each variable's SHAP values, which gives its contribution to the prediction skill of each part. Grid shades are stretched so that the small parts stay visible, and the bars of the regional trajectory pool the three regions |
 | 4 | prediction skill by part of the decomposition, in two rows. a: every response, best model per cell. b: potential prediction skill of total biomass with refined predictors, all five models, with integrated chl a, silt and clay, bottom temperature and silicate removed (script 06); axis cut at −0.2. In both rows only values significant in the randomization test (07 for a, 07b for b) are drawn at full strength; values not significant, and values at or below zero, which are not tested, are faded |
 | 5 | total biomass: SHAP attribution of the prediction skill of the dynamic random forest to each variable, one panel per variable, in the spatial distribution, the global trajectory and the DBO 1, DBO 2 and DBO 3 regional trajectories; a component's points add up to its skill across the panels |

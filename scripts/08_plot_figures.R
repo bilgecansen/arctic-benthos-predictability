@@ -1,7 +1,7 @@
 # Paper figures 1-6, all in one script.
 #
-#   fig1   spatiotemporal and site-level predictions       (a made-up example, not data)
-#   fig2   study area map
+#   fig1   study area map
+#   fig2   spatiotemporal and site-level predictions       (a made-up example, not data)
 #   fig3   analysis workflow, as a diagram                 (a made-up example, not data)
 #   fig4   skill by decomposition part: a, best model per cell; b, total biomass with refined
 #          predictors (all five models; script 06)
@@ -15,10 +15,10 @@
 #
 # Each figure runs in its own local() scope, so no name leaks from one section to the next.
 # NOTHING IS FITTED OR SCORED HERE: every number a figure shows is read from a saved table. The
-# only calculations are what a plot needs (axis limits). The exceptions are fig1 and fig3, made-up
+# only calculations are what a plot needs (axis limits). The exceptions are fig2 and fig3, made-up
 # examples, which are built when they are drawn by concept_example() and toy_example() in
 # functions.R.
-# Inputs are data/dbo_env.csv (fig2) and tables written by scripts 02-07b: each response's skill
+# Inputs are data/dbo_env.csv (fig1) and tables written by scripts 02-07b: each response's skill
 # (with the best model per part), total biomass's trajectories and SHAP attribution, the skill and
 # trajectories of total biomass with refined predictors (06), and the two randomization tests. The
 # calculations are in scripts/functions.R. The skill and bias of every model are in the table
@@ -112,104 +112,7 @@ read_best <- function() {
 }
 
 # ==============================================================================================
-# fig1  Spatiotemporal and site-level predictions (a conceptual example)
-# ==============================================================================================
-#
-# A made-up example, NOT DATA (concept_example() in functions.R): nine sites along a gradient, 20
-# years each, where the model gets each site's level right but not its changes from year to year.
-#
-#   left   Spatiotemporal predictions: every site-year pooled. The points line up well.
-#   right  Site-level predictions: the same points, one colour per site, with each site's own
-#          regression line (nearly flat) and its mean (a square, on top of the line).
-#
-# The two panels share their axes and their axis titles, and have no tick labels.
-#
-# COLOURS. Pooled points in the palette's brown. In the right panel one muted colour per site,
-# around the Goldfinch palette (its gold, brown and dark brown among them), ordered so that sites
-# next to each other on the gradient, whose points overlap, differ most, also under simulated
-# deuteranopia, protanopia and tritanopia (OKLab distance >= 21 between neighbours). Squares are
-# outlined in the site's colour and filled with a light, opaque tint of it.
-#
-# Panel titles 12 pt bold, axis titles 12 pt plain: larger than in the other figures, because one
-# axis title serves both panels.
-#
-# Output: figures/fig1.{png,pdf}
-
-if (want(1)) {
-  invisible(local({
-    source("scripts/functions.R", local = TRUE)
-    ex <- concept_example()
-
-    BROWN <- "#977F5C"
-    SITE_COL <- c(
-      "#977F5C",
-      "#2E2E2E",
-      "#8C5B7A",
-      "#E09A42",
-      "#68481F",
-      "#9DB8CF",
-      "#3F6A8A",
-      "#D8C26A",
-      "#B04A3A"
-    )
-    # the site colours mixed half and half with white: light, but opaque
-    TINT <- grDevices::rgb(t((col2rgb(SITE_COL) + 255) / 2), maxColorValue = 255)
-    LIM_X <- range(ex$points$pred) + c(-0.3, 0.3)
-    LIM_Y <- range(ex$points$obs) + c(-0.3, 0.3)
-
-    look <- function(title) {
-      list(
-        coord_cartesian(xlim = LIM_X, ylim = LIM_Y, expand = FALSE),
-        labs(title = title, x = "Model predictions", y = "Observations"),
-        theme_classic(base_size = 10),
-        theme(
-          axis.text = element_blank(),
-          axis.ticks = element_blank(),
-          axis.line = element_line(linewidth = 0.45),
-          axis.title = element_text(size = 12),
-          # room between each axis and its title
-          axis.title.x = element_text(margin = margin(t = 8)),
-          axis.title.y = element_text(margin = margin(r = 8)),
-          plot.title = element_text(size = 12, face = "bold"),
-          plot.title.position = "plot",
-          legend.position = "none"
-        )
-      )
-    }
-
-    left <- ggplot(ex$points, aes(pred, obs)) +
-      geom_point(size = 2, colour = BROWN, alpha = 0.75) +
-      look("Spatiotemporal predictions")
-
-    right <- ggplot(ex$points, aes(pred, obs, colour = factor(site))) +
-      geom_point(size = 2, alpha = 0.35) +
-      geom_segment(
-        data = ex$lines,
-        aes(x = x, xend = xend, y = y, yend = yend, colour = factor(site)),
-        linewidth = 1.3,
-        lineend = "round",
-        inherit.aes = FALSE
-      ) +
-      geom_point(
-        data = ex$means,
-        aes(pred, obs, fill = factor(site), colour = factor(site)),
-        inherit.aes = FALSE,
-        shape = 22,
-        size = 2.8,
-        stroke = 0.6
-      ) +
-      scale_colour_manual(values = SITE_COL) +
-      scale_fill_manual(values = TINT) +
-      look("Site-level predictions")
-
-    g <- left + right + plot_layout(axis_titles = "collect")
-    ggsave("figures/fig1.png", g, width = 180, height = 85, units = "mm", dpi = 300)
-    ggsave("figures/fig1.pdf", g, width = 180, height = 85, units = "mm")
-  }))
-}
-
-# ==============================================================================================
-# fig2  Study area map
+# fig1  Study area map
 # ==============================================================================================
 #
 # Study area: the 16 DBO stations and the three sampling regions.
@@ -229,9 +132,9 @@ if (want(1)) {
 # The north arrow is true north at its own anchor point, obtained by projecting a point half a
 # degree due north of it: in Albers, north is only straight up along the central meridian.
 #
-# Output: figures/fig2.{png,pdf}
+# Output: figures/fig1.{png,pdf}
 
-if (want(2)) {
+if (want(1)) {
   invisible(local({
     suppressMessages(sf_use_s2(FALSE))
 
@@ -455,14 +358,111 @@ if (want(2)) {
       )
 
     ggsave(
-      "figures/fig2.png",
+      "figures/fig1.png",
       g,
       width = 138,
       height = 145,
       units = "mm",
       dpi = 300
     )
-    ggsave("figures/fig2.pdf", g, width = 138, height = 145, units = "mm")
+    ggsave("figures/fig1.pdf", g, width = 138, height = 145, units = "mm")
+  }))
+}
+
+# ==============================================================================================
+# fig2  Spatiotemporal and site-level predictions (a conceptual example)
+# ==============================================================================================
+#
+# A made-up example, NOT DATA (concept_example() in functions.R): nine sites along a gradient, 20
+# years each, where the model gets each site's level right but not its changes from year to year.
+#
+#   left   Spatiotemporal predictions: every site-year pooled. The points line up well.
+#   right  Site-level predictions: the same points, one colour per site, with each site's own
+#          regression line (nearly flat) and its mean (a square, on top of the line).
+#
+# The two panels share their axes and their axis titles, and have no tick labels.
+#
+# COLOURS. Pooled points in the palette's brown. In the right panel one muted colour per site,
+# around the Goldfinch palette (its gold, brown and dark brown among them), ordered so that sites
+# next to each other on the gradient, whose points overlap, differ most, also under simulated
+# deuteranopia, protanopia and tritanopia (OKLab distance >= 21 between neighbours). Squares are
+# outlined in the site's colour and filled with a light, opaque tint of it.
+#
+# Panel titles 12 pt bold, axis titles 12 pt plain: larger than in the other figures, because one
+# axis title serves both panels.
+#
+# Output: figures/fig2.{png,pdf}
+
+if (want(2)) {
+  invisible(local({
+    source("scripts/functions.R", local = TRUE)
+    ex <- concept_example()
+
+    BROWN <- "#977F5C"
+    SITE_COL <- c(
+      "#977F5C",
+      "#2E2E2E",
+      "#8C5B7A",
+      "#E09A42",
+      "#68481F",
+      "#9DB8CF",
+      "#3F6A8A",
+      "#D8C26A",
+      "#B04A3A"
+    )
+    # the site colours mixed half and half with white: light, but opaque
+    TINT <- grDevices::rgb(t((col2rgb(SITE_COL) + 255) / 2), maxColorValue = 255)
+    LIM_X <- range(ex$points$pred) + c(-0.3, 0.3)
+    LIM_Y <- range(ex$points$obs) + c(-0.3, 0.3)
+
+    look <- function(title) {
+      list(
+        coord_cartesian(xlim = LIM_X, ylim = LIM_Y, expand = FALSE),
+        labs(title = title, x = "Model predictions", y = "Observations"),
+        theme_classic(base_size = 10),
+        theme(
+          axis.text = element_blank(),
+          axis.ticks = element_blank(),
+          axis.line = element_line(linewidth = 0.45),
+          axis.title = element_text(size = 12),
+          # room between each axis and its title
+          axis.title.x = element_text(margin = margin(t = 8)),
+          axis.title.y = element_text(margin = margin(r = 8)),
+          plot.title = element_text(size = 12, face = "bold"),
+          plot.title.position = "plot",
+          legend.position = "none"
+        )
+      )
+    }
+
+    left <- ggplot(ex$points, aes(pred, obs)) +
+      geom_point(size = 2, colour = BROWN, alpha = 0.75) +
+      look("Spatiotemporal predictions")
+
+    right <- ggplot(ex$points, aes(pred, obs, colour = factor(site))) +
+      geom_point(size = 2, alpha = 0.35) +
+      geom_segment(
+        data = ex$lines,
+        aes(x = x, xend = xend, y = y, yend = yend, colour = factor(site)),
+        linewidth = 1.3,
+        lineend = "round",
+        inherit.aes = FALSE
+      ) +
+      geom_point(
+        data = ex$means,
+        aes(pred, obs, fill = factor(site), colour = factor(site)),
+        inherit.aes = FALSE,
+        shape = 22,
+        size = 2.8,
+        stroke = 0.6
+      ) +
+      scale_colour_manual(values = SITE_COL) +
+      scale_fill_manual(values = TINT) +
+      look("Site-level predictions")
+
+    g <- left + right + plot_layout(axis_titles = "collect")
+    ggsave("figures/fig2.png", g, width = 180, height = 85, units = "mm", dpi = 300)
+    ggsave("figures/fig2.pdf", g, width = 180, height = 85, units = "mm")
   }))
 }
 
@@ -473,8 +473,9 @@ if (want(2)) {
 # A methods diagram, ON A MADE-UP EXAMPLE, NOT DATA: nine stations, three in each of three
 # regions (toy_example() in functions.R). Four steps, read top to bottom:
 #
-#   1  Data. Time series at every station, ecological responses (gold) and environmental variables
-#      (brown), split into training and test years. Four stations are drawn, one row each.
+#   1  Data wrangling. Time series at every station, ecological responses (gold) and
+#      environmental variables (brown), split into training and test years. Four stations are
+#      drawn, one row each.
 #   2  Models and predictions. The five models, with fig4's symbols and the environmental values
 #      each one uses in training and test years, and what they all return: one value for every
 #      station in every test year, drawn as a station x year grid.
@@ -611,7 +612,7 @@ if (want(3)) {
     }
     g <- ggplot() +
       txt(4, H - 2, "Analysis workflow", 13, "black", "bold") +
-      step_title(219.5, "1  Data") +
+      step_title(219.5, "1  Data wrangling") +
       txt(4, 215, "Time series at every station, split into training years and test years") +
       panel(
         "response",
@@ -865,7 +866,8 @@ if (want(3)) {
 #
 # TWO ENCODINGS ON EACH POINT. Colour is the series; SHAPE is the model that won that cell, so
 # the reader can see at a glance which model class carries which part of the decomposition
-# without the numbers being split across figures.
+# without the numbers being split across figures. The series legend shows a short line in each
+# colour, not a point, so that it cannot be read as a model shape (a circle is RF dynamic).
 #
 # NO OFF-SCALE CUT-OFF. Every point is drawn at its true value. The axis runs from -0.15, or the
 # next 0.05 below the lowest cell if that is lower, to the next 0.05 above the highest.
@@ -1002,13 +1004,15 @@ if (want(4)) {
           colour = NA
         ) +
         geom_hline(yintercept = 0, colour = "black", linewidth = 0.45) +
+        # the stems carry the series legend, as short horizontal lines
         geom_linerange(
           aes(ymin = 0, ymax = skill),
           position = dodge,
           linewidth = 1.1,
-          show.legend = FALSE
+          key_glyph = "path",
+          show.legend = c(colour = TRUE, alpha = FALSE)
         ) +
-        geom_point(size = PT, position = dodge) +
+        geom_point(size = PT, position = dodge, show.legend = FALSE) +
         scale_colour_manual(values = COLS, name = NULL) +
         scale_alpha_manual(values = setNames(c(1, 0.28), SIGLAB), guide = "none") +
         coord_cartesian(ylim = c(BOT, TOP)) +
@@ -1016,7 +1020,8 @@ if (want(4)) {
         # DBO 3
         guides(
           colour = guide_legend(
-            override.aes = list(size = 3.4, shape = 16),
+            override.aes = list(linewidth = 1.6, alpha = 1),
+            keywidth = unit(7, "mm"),
             order = 1,
             position = "inside",
             ncol = 1
@@ -1144,7 +1149,7 @@ if (want(4)) {
 # functions.R, which states the formulas). Latitude and longitude are summed into one variable. A
 # positive point moves the predicted component toward the observed one, a negative point away, and
 # a component's twelve points, one per panel, add up to its skill. The x axis is the same in every
-# panel. The regions take fig2's colours.
+# panel. The regions take fig1's colours.
 #
 # Not drawn: the station trajectory, and the split of the bias, which is in percent of the observed
 # mean and cannot share the axis. The bias of every model is in the table written by 09.

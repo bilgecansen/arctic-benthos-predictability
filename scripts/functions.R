@@ -7,7 +7,7 @@
 # fit_response(), and saves the results with save_response() and save_result(). The two
 # randomization tests (07, 07b) source it for the same models. Every number a figure shows is
 # computed here; 08_plot_figures.R and 09_make_table.R only read the saved tables, except for the
-# made-up examples of fig1 and fig3, which 08 builds with concept_example() and toy_example().
+# made-up examples of fig2 and fig3, which 08 builds with concept_example() and toy_example().
 #
 # FIVE MODELS. Three random forests and two hierarchical GAMs over the same predictors, so the
 # comparison is between model classes rather than between covariate sets:
@@ -619,9 +619,9 @@ bias_of <- function(preds) {
     })
 }
 
-# A conceptual example (fig1) ------------------------------------------------------------
+# A conceptual example (fig2) ------------------------------------------------------------
 
-# The made-up numbers behind fig1: why spatiotemporal predictions can look good while site-level
+# The made-up numbers behind fig2: why spatiotemporal predictions can look good while site-level
 # predictions do not. NOT DATA. Nine sites spread along a gradient, 20 years each. The predictions
 # get each site's level about right but wiggle from year to year on their own; the observations
 # wiggle too, but within a site not with the predictions, so each site's regression line is
