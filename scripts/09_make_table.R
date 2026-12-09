@@ -2,10 +2,10 @@
 #
 # One table with a row for each response and model and a column for each component: the spatial
 # distribution, the global trajectory, the DBO 1, DBO 2 and DBO 3 regional trajectories, the
-# station trajectory and the bias. fig3a draws the best model of each component only, and not the
-# bias. The refined-predictor models of 06 are not in the table; fig3b draws all of them.
+# station trajectory and the bias. fig4a draws the best model of each component only, and not the
+# bias. The refined-predictor models of 06 are not in the table; fig4b draws all of them.
 #
-# Skill is 1 - SSE / SS on the test years, as in fig3. The bias is the mean prediction minus the
+# Skill is 1 - SSE / SS on the test years, as in fig4. The bias is the mean prediction minus the
 # mean observation, in percent of the observed mean, so a negative value means the model predicts
 # less than was observed. Together the seven columns cover the whole of the squared error (see
 # bias_of() in functions.R).

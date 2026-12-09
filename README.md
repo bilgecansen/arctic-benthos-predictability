@@ -45,7 +45,7 @@ The CSVs were built from the NOAA DBO benthic infauna family-level files and cla
 
 ## Pipeline
 
-Run the scripts in order from the project root. The randomization test of figure 3a (07) takes about 18 minutes on 12 cores and that of figure 3b (07b) about a minute; everything else takes under a minute in all. The repository holds only the scripts and the four input tables: every `.rds` file in `data/` and everything in `figures/` and `tables/` is made by the scripts.
+Run the scripts in order from the project root. The randomization test of figure 4a (07) takes about 18 minutes on 12 cores and that of figure 4b (07b) about a minute; everything else takes under a minute in all. The repository holds only the scripts and the four input tables: every `.rds` file in `data/` and everything in `figures/` and `tables/` is made by the scripts.
 
 ```bash
 for f in scripts/0*_*.R; do Rscript "$f"; done
@@ -58,12 +58,12 @@ for f in scripts/0*_*.R; do Rscript "$f"; done
 | `03_fit_class_biomass.R` | class biomass, as 02 | `data/class_biomass_{preds,skill,bias}.rds` |
 | `04_fit_total_biomass.R` | total biomass, as 02; also the observed and predicted trajectories, and SHAP values of the dynamic random forest on the test years, with its skill split by variable | `data/total_biomass_{preds,skill,bias,trajectories}.rds`, `data/total_biomass_shap_rf_dynamic.rds`, `data/total_biomass_shap_attribution_rf_dynamic.rds` |
 | `05_fit_alpha_richness.R` | family richness, as 02 | `data/alpha_richness_{preds,skill,bias}.rds` |
-| `06_fit_total_biomass_calibrated.R` | total biomass with refined predictors: the five models of 04 with integrated chl a, silt and clay, bottom temperature and silicate removed from every model; also the observed and predicted trajectories; a separate line of analysis, drawn in figures 3b and 5 | `data/total_biomass_calibrated_{preds,skill,bias,trajectories}.rds` |
-| `07_randomization_test.R` | tests the values of figure 3a that are above zero against their winning model (read from the skill tables) refitted on training data with the response shuffled (1000 shuffles, all cores) | `data/randomization_test.rds` |
-| `07b_randomization_test_calibrated.R` | the same test for figure 3b: every model and part above zero, refitted with the calibrated predictors on training data with the response shuffled (1000 shuffles, all cores) | `data/randomization_test_calibrated.rds` |
-| `08_plot_figures.R` | draws figures 1–5 from the saved tables; computes nothing, except the made-up example of figure 2 | `figures/fig1`–`fig5` (`.png`, `.pdf`) |
+| `06_fit_total_biomass_calibrated.R` | total biomass with refined predictors: the five models of 04 with integrated chl a, silt and clay, bottom temperature and silicate removed from every model; also the observed and predicted trajectories; a separate line of analysis, drawn in figures 4b and 6 | `data/total_biomass_calibrated_{preds,skill,bias,trajectories}.rds` |
+| `07_randomization_test.R` | tests the values of figure 4a that are above zero against their winning model (read from the skill tables) refitted on training data with the response shuffled (1000 shuffles, all cores) | `data/randomization_test.rds` |
+| `07b_randomization_test_calibrated.R` | the same test for figure 4b: every model and part above zero, refitted with the calibrated predictors on training data with the response shuffled (1000 shuffles, all cores) | `data/randomization_test_calibrated.rds` |
+| `08_plot_figures.R` | draws figures 1–6 from the saved tables; computes nothing, except the made-up examples of figures 1 and 3 | `figures/fig1`–`fig6` (`.png`, `.pdf`) |
 | `09_make_table.R` | arranges the saved skill and bias of every model in one table; computes nothing | `tables/skill_and_bias.csv` |
-| `functions.R` | the models and every calculation behind the figures (skill, best model, bias, trajectories, SHAP attribution, the made-up example of figure 2), shared by scripts 02–08; sourced, not run on its own | — |
+| `functions.R` | the models and every calculation behind the figures (skill, best model, bias, trajectories, SHAP attribution, the made-up examples of figures 1 and 3), shared by scripts 02–08; sourced, not run on its own | — |
 
 `08_plot_figures.R` can draw a subset: `Rscript scripts/08_plot_figures.R 2 4` draws figures 2 and 4.
 
@@ -84,17 +84,18 @@ The five models differ only in how the environment enters:
 - **Fitting.** Forests are fitted taxon by taxon. Each GAM is fitted once across taxa, with taxon-level smooths.
 - **Inclusion.** This is the only filter on taxa, and the training data are chosen from the training years alone. A taxon is trained at the stations where it had biomass in at least 5 of the 9 training years, and modelled if there are at least 10 such stations. It is scored at those stations where it also had biomass in at least 5 of the 7 test years, if there are at least 5 of them.
 - **Skill.** Skill on the test years is split into four parts: spatial distribution, global trajectory, regional trajectory and station trajectory.
-- **Randomization test.** Each value in figure 3 that is above zero is compared with the same model trained on data whose response has been shuffled among the training rows within each taxon, across stations and years together, which breaks the link with the environment. Values at or below zero are not tested. The one-sided p value is the share of 1000 shuffles whose skill reaches the observed value.
+- **Randomization test.** Each value in figure 4 that is above zero is compared with the same model trained on data whose response has been shuffled among the training rows within each taxon, across stations and years together, which breaks the link with the environment. Values at or below zero are not tested. The one-sided p value is the share of 1000 shuffles whose skill reaches the observed value.
 
 ### Figures
 
 | figure | content |
 |---|---|
-| 1 | study area: stations and regions |
-| 2 | analysis workflow, as a diagram in four steps on a made-up example rather than data (nine stations, three per region; `toy_example()` in `functions.R`): the station time series and their split into training and test years; the five models and their predictions for every station in every test year; the split of the predictions into the spatial distribution and the global, regional and station trajectories; and the same split of each variable's SHAP values, which gives its contribution to the prediction skill of each part. Grid shades are stretched so that the small parts stay visible, and the bars of the regional trajectory pool the three regions |
-| 3 | prediction skill by part of the decomposition, in two rows. a: every response, best model per cell. b: potential prediction skill of total biomass with refined predictors, all five models, with integrated chl a, silt and clay, bottom temperature and silicate removed (script 06); axis cut at −0.2. In both rows only values significant in the randomization test (07 for a, 07b for b) are drawn at full strength; values not significant, and values at or below zero, which are not tested, are faded |
-| 4 | total biomass: SHAP attribution of the prediction skill of the dynamic random forest to each variable, one panel per variable, in the spatial distribution, the global trajectory and the DBO 1, DBO 2 and DBO 3 regional trajectories; a component's points add up to its skill across the panels |
-| 5 | total biomass trajectories: global trajectory and the DBO 1 and DBO 2 regional trajectories (left) and the plain means of the same stations (right); observed in every year, predicted in the test years. Each panel has two predictions, with all predictors (best model from figure 3a) and with refined predictors (best model from figure 3b), and gives the skill of both |
+| 1 | spatiotemporal and site-level predictions, on a made-up example rather than data (nine sites, 20 years each; `concept_example()` in `functions.R`): left, every site-year pooled; right, the same points by site, with each site's own regression line and its mean |
+| 2 | study area: stations and regions |
+| 3 | analysis workflow, as a diagram in four steps on a made-up example rather than data (nine stations, three per region; `toy_example()` in `functions.R`): the station time series and their split into training and test years; the five models and their predictions for every station in every test year; the split of the predictions into the spatial distribution and the global, regional and station trajectories; and the same split of each variable's SHAP values, which gives its contribution to the prediction skill of each part. Grid shades are stretched so that the small parts stay visible, and the bars of the regional trajectory pool the three regions |
+| 4 | prediction skill by part of the decomposition, in two rows. a: every response, best model per cell. b: potential prediction skill of total biomass with refined predictors, all five models, with integrated chl a, silt and clay, bottom temperature and silicate removed (script 06); axis cut at −0.2. In both rows only values significant in the randomization test (07 for a, 07b for b) are drawn at full strength; values not significant, and values at or below zero, which are not tested, are faded |
+| 5 | total biomass: SHAP attribution of the prediction skill of the dynamic random forest to each variable, one panel per variable, in the spatial distribution, the global trajectory and the DBO 1, DBO 2 and DBO 3 regional trajectories; a component's points add up to its skill across the panels |
+| 6 | total biomass trajectories: global trajectory and the DBO 1 and DBO 2 regional trajectories (left) and the plain means of the same stations (right); observed in every year, predicted in the test years. Each panel has two predictions, with all predictors (best model from figure 4a) and with refined predictors (best model from figure 4b), and gives the skill of both |
 
 ### Table
 

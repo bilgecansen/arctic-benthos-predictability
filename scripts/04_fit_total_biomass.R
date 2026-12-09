@@ -10,11 +10,11 @@
 # Output  data/total_biomass_preds.rds         test-block predictions: station-year x model
 #         data/total_biomass_skill.rds         skill per model and part, with the best model
 #         data/total_biomass_bias.rds          bias per model
-#         data/total_biomass_trajectories.rds  observed and predicted trajectories per model (fig5)
+#         data/total_biomass_trajectories.rds  observed and predicted trajectories per model (fig6)
 #         data/total_biomass_shap_rf_dynamic.rds             TreeSHAP values of rf_dynamic,
 #                                                            test block
 #         data/total_biomass_shap_attribution_rf_dynamic.rds rf_dynamic's skill split by
-#                                                            variable (fig4)
+#                                                            variable (fig5)
 #
 # Models, inclusion criteria and skill are defined in scripts/functions.R.
 

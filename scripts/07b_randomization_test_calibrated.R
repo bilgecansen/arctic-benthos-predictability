@@ -1,10 +1,10 @@
-# 07b  Randomization test of fig3b (total biomass after calibration)
+# 07b  Randomization test of fig4b (total biomass after calibration)
 #
-# fig3b shows, for total biomass with CAL_DROP removed (06), the skill of every one of the five
+# fig4b shows, for total biomass with CAL_DROP removed (06), the skill of every one of the five
 # models in each part of the decomposition. This tests each of those values against the same
-# model trained on randomized data, as 07 does for fig3a.
+# model trained on randomized data, as 07 does for fig4a.
 #
-# WHICH VALUES. Every model and part whose skill is above zero. fig3b draws the others faded.
+# WHICH VALUES. Every model and part whose skill is above zero. fig4b draws the others faded.
 #
 # RANDOMIZATION. As 07: the training response is shuffled among all the training rows, across
 # stations and years together, which breaks the link between environment and response. Only

@@ -1,6 +1,6 @@
 # 06  Total biomass after calibration
 #
-# A separate line of analysis, drawn in fig3b and, next to 04's predictions, in fig5. Fourth-root
+# A separate line of analysis, drawn in fig4b and, next to 04's predictions, in fig6. Fourth-root
 # total biomass through the same five models as 04 (rf_static, rf_dynamic, rf_svc, gam_static,
 # gam_dynamic), trained on 2000-2012 and predicted for 2013-2019, with four more environmental
 # variables removed from every model (CAL_DROP): integrated chl a, silt and clay, bottom
@@ -16,7 +16,7 @@
 #                                                         model
 #         data/total_biomass_calibrated_bias.rds          bias per model
 #         data/total_biomass_calibrated_trajectories.rds  observed and predicted trajectories
-#                                                         per model (fig5)
+#                                                         per model (fig6)
 #
 # Models, inclusion criteria and skill are defined in scripts/functions.R.
 

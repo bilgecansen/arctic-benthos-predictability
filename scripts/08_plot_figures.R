@@ -1,22 +1,24 @@
-# Paper figures 1-5, all in one script.
+# Paper figures 1-6, all in one script.
 #
-#   fig1   study area map
-#   fig2   analysis workflow, as a diagram                 (a made-up example, not data)
-#   fig3   skill by decomposition part: a, best model per cell; b, total biomass with refined
+#   fig1   spatiotemporal and site-level predictions       (a made-up example, not data)
+#   fig2   study area map
+#   fig3   analysis workflow, as a diagram                 (a made-up example, not data)
+#   fig4   skill by decomposition part: a, best model per cell; b, total biomass with refined
 #          predictors (all five models; script 06)
-#   fig4   SHAP attribution of skill, RF dynamic           (total biomass)
-#   fig5   trajectory predictions with all and with        (total biomass: Global, DBO 1,
+#   fig5   SHAP attribution of skill, RF dynamic           (total biomass)
+#   fig6   trajectory predictions with all and with        (total biomass: Global, DBO 1,
 #          refined predictors, best model of each           DBO 2)
 #
 # Run from the project root. With no arguments every figure is drawn; arguments pick a subset:
-#   Rscript scripts/08_plot_figures.R          # all five
+#   Rscript scripts/08_plot_figures.R          # all six
 #   Rscript scripts/08_plot_figures.R 2 4      # fig2 and fig4 only
 #
 # Each figure runs in its own local() scope, so no name leaks from one section to the next.
 # NOTHING IS FITTED OR SCORED HERE: every number a figure shows is read from a saved table. The
-# only calculations are what a plot needs (axis limits). The one exception is fig2, a made-up
-# example, which is built when it is drawn by toy_example() in functions.R.
-# Inputs are data/dbo_env.csv (fig1) and tables written by scripts 02-07b: each response's skill
+# only calculations are what a plot needs (axis limits). The exceptions are fig1 and fig3, made-up
+# examples, which are built when they are drawn by concept_example() and toy_example() in
+# functions.R.
+# Inputs are data/dbo_env.csv (fig2) and tables written by scripts 02-07b: each response's skill
 # (with the best model per part), total biomass's trajectories and SHAP attribution, the skill and
 # trajectories of total biomass with refined predictors (06), and the two randomization tests. The
 # calculations are in scripts/functions.R. The skill and bias of every model are in the table
@@ -34,14 +36,14 @@ suppressMessages({
 })
 
 args <- commandArgs(trailingOnly = TRUE)
-ALL <- c("1", "2", "3", "4", "5")
+ALL <- c("1", "2", "3", "4", "5", "6")
 FIGS <- if (length(args)) {
   toupper(sub("^fig", "", args, ignore.case = TRUE))
 } else {
   ALL
 }
 if (!all(FIGS %in% ALL)) {
-  stop("figures must be among 1-5")
+  stop("figures must be among 1-6")
 }
 want <- function(...) any(as.character(c(...)) %in% FIGS)
 
@@ -91,7 +93,7 @@ rung_labels <- function(skill) {
   out
 }
 
-# the best model of every fig3a cell, with its randomization-test p (NA where 07 does not test:
+# the best model of every fig4a cell, with its randomization-test p (NA where 07 does not test:
 # cells at or below zero); stops if 07 tested other cells or other winners than the skill tables
 # now mark
 read_best <- function() {
@@ -110,7 +112,104 @@ read_best <- function() {
 }
 
 # ==============================================================================================
-# fig1  Study area map
+# fig1  Spatiotemporal and site-level predictions (a conceptual example)
+# ==============================================================================================
+#
+# A made-up example, NOT DATA (concept_example() in functions.R): nine sites along a gradient, 20
+# years each, where the model gets each site's level right but not its changes from year to year.
+#
+#   left   Spatiotemporal predictions: every site-year pooled. The points line up well.
+#   right  Site-level predictions: the same points, one colour per site, with each site's own
+#          regression line (nearly flat) and its mean (a square, on top of the line).
+#
+# The two panels share their axes and their axis titles, and have no tick labels.
+#
+# COLOURS. Pooled points in the palette's brown. In the right panel one muted colour per site,
+# around the Goldfinch palette (its gold, brown and dark brown among them), ordered so that sites
+# next to each other on the gradient, whose points overlap, differ most, also under simulated
+# deuteranopia, protanopia and tritanopia (OKLab distance >= 21 between neighbours). Squares are
+# outlined in the site's colour and filled with a light, opaque tint of it.
+#
+# Panel titles 12 pt bold, axis titles 12 pt plain: larger than in the other figures, because one
+# axis title serves both panels.
+#
+# Output: figures/fig1.{png,pdf}
+
+if (want(1)) {
+  invisible(local({
+    source("scripts/functions.R", local = TRUE)
+    ex <- concept_example()
+
+    BROWN <- "#977F5C"
+    SITE_COL <- c(
+      "#977F5C",
+      "#2E2E2E",
+      "#8C5B7A",
+      "#E09A42",
+      "#68481F",
+      "#9DB8CF",
+      "#3F6A8A",
+      "#D8C26A",
+      "#B04A3A"
+    )
+    # the site colours mixed half and half with white: light, but opaque
+    TINT <- grDevices::rgb(t((col2rgb(SITE_COL) + 255) / 2), maxColorValue = 255)
+    LIM_X <- range(ex$points$pred) + c(-0.3, 0.3)
+    LIM_Y <- range(ex$points$obs) + c(-0.3, 0.3)
+
+    look <- function(title) {
+      list(
+        coord_cartesian(xlim = LIM_X, ylim = LIM_Y, expand = FALSE),
+        labs(title = title, x = "Model predictions", y = "Observations"),
+        theme_classic(base_size = 10),
+        theme(
+          axis.text = element_blank(),
+          axis.ticks = element_blank(),
+          axis.line = element_line(linewidth = 0.45),
+          axis.title = element_text(size = 12),
+          # room between each axis and its title
+          axis.title.x = element_text(margin = margin(t = 8)),
+          axis.title.y = element_text(margin = margin(r = 8)),
+          plot.title = element_text(size = 12, face = "bold"),
+          plot.title.position = "plot",
+          legend.position = "none"
+        )
+      )
+    }
+
+    left <- ggplot(ex$points, aes(pred, obs)) +
+      geom_point(size = 2, colour = BROWN, alpha = 0.75) +
+      look("Spatiotemporal predictions")
+
+    right <- ggplot(ex$points, aes(pred, obs, colour = factor(site))) +
+      geom_point(size = 2, alpha = 0.35) +
+      geom_segment(
+        data = ex$lines,
+        aes(x = x, xend = xend, y = y, yend = yend, colour = factor(site)),
+        linewidth = 1.3,
+        lineend = "round",
+        inherit.aes = FALSE
+      ) +
+      geom_point(
+        data = ex$means,
+        aes(pred, obs, fill = factor(site), colour = factor(site)),
+        inherit.aes = FALSE,
+        shape = 22,
+        size = 2.8,
+        stroke = 0.6
+      ) +
+      scale_colour_manual(values = SITE_COL) +
+      scale_fill_manual(values = TINT) +
+      look("Site-level predictions")
+
+    g <- left + right + plot_layout(axis_titles = "collect")
+    ggsave("figures/fig1.png", g, width = 180, height = 85, units = "mm", dpi = 300)
+    ggsave("figures/fig1.pdf", g, width = 180, height = 85, units = "mm")
+  }))
+}
+
+# ==============================================================================================
+# fig2  Study area map
 # ==============================================================================================
 #
 # Study area: the 16 DBO stations and the three sampling regions.
@@ -130,13 +229,13 @@ read_best <- function() {
 # The north arrow is true north at its own anchor point, obtained by projecting a point half a
 # degree due north of it: in Albers, north is only straight up along the central meridian.
 #
-# Output: figures/fig1.{png,pdf}
+# Output: figures/fig2.{png,pdf}
 
-if (want(1)) {
+if (want(2)) {
   invisible(local({
     suppressMessages(sf_use_s2(FALSE))
 
-    # Goldfinch palette, as fig3: the regions take the gold ramp south to north (CIE L* 69/51/33);
+    # Goldfinch palette, as fig4: the regions take the gold ramp south to north (CIE L* 69/51/33);
     # sea is the palette's off-white, land its brown at 40% flattened onto white, ink is black.
     COLR <- c("DBO 1" = "#E09A42", "DBO 2" = "#A26F30", "DBO 3" = "#68481F")
     SEA <- "#F2F0EF"
@@ -356,19 +455,19 @@ if (want(1)) {
       )
 
     ggsave(
-      "figures/fig1.png",
+      "figures/fig2.png",
       g,
       width = 138,
       height = 145,
       units = "mm",
       dpi = 300
     )
-    ggsave("figures/fig1.pdf", g, width = 138, height = 145, units = "mm")
+    ggsave("figures/fig2.pdf", g, width = 138, height = 145, units = "mm")
   }))
 }
 
 # ==============================================================================================
-# fig2  Analysis workflow
+# fig3  Analysis workflow
 # ==============================================================================================
 #
 # A methods diagram, ON A MADE-UP EXAMPLE, NOT DATA: nine stations, three in each of three
@@ -376,7 +475,7 @@ if (want(1)) {
 #
 #   1  Data. Time series at every station, ecological responses (gold) and environmental variables
 #      (brown), split into training and test years. Four stations are drawn, one row each.
-#   2  Models and predictions. The five models, with fig3's symbols and the environmental values
+#   2  Models and predictions. The five models, with fig4's symbols and the environmental values
 #      each one uses in training and test years, and what they all return: one value for every
 #      station in every test year, drawn as a station x year grid.
 #   3  Prediction decomposition. The same grid as the sum of its four parts. The text under each
@@ -391,9 +490,9 @@ if (want(1)) {
 #
 # The whole figure is drawn on one canvas, with coordinates in mm from the bottom left corner.
 #
-# Output: figures/fig2.{png,pdf}
+# Output: figures/fig3.{png,pdf}
 
-if (want(2)) {
+if (want(3)) {
   invisible(local({
     source("scripts/functions.R", local = TRUE)
     ex <- toy_example()
@@ -743,13 +842,13 @@ if (want(2)) {
       txt(GX + G2W + 3, oy, "one\nstation-year", 8, INK, vjust = 0.5) +
       coord_fixed(xlim = c(0, W), ylim = c(0, H), expand = FALSE, clip = "off") +
       theme_void()
-    ggsave("figures/fig2.png", g, width = W, height = H, units = "mm", dpi = 300, bg = "white")
-    ggsave("figures/fig2.pdf", g, width = W, height = H, units = "mm")
+    ggsave("figures/fig3.png", g, width = W, height = H, units = "mm", dpi = 300, bg = "white")
+    ggsave("figures/fig3.pdf", g, width = W, height = H, units = "mm")
   }))
 }
 
 # ==============================================================================================
-# fig3  Skill by decomposition part: best model per cell (a), refined predictors (b)
+# fig4  Skill by decomposition part: best model per cell (a), refined predictors (b)
 # ==============================================================================================
 #
 # Main figure for the manuscript. Two rows, a and b, with the same three panels.
@@ -814,9 +913,9 @@ if (want(2)) {
 # strength and the rest, and every value at or below zero (not tested), are faded. Reads the
 # skill table of 06 and the randomization test of 07b.
 #
-# Output: figures/fig3.{png,pdf}
+# Output: figures/fig4.{png,pdf}
 
-if (want(3)) {
+if (want(4)) {
   invisible(local({
     GROUND <- "#F2F0EF" # the ground under negative skill
     LAB <- c(
@@ -1020,22 +1119,22 @@ if (want(3)) {
 
     g <- top / bottom
     ggsave(
-      "figures/fig3.png",
+      "figures/fig4.png",
       g,
       width = 175,
       height = 205,
       units = "mm",
       dpi = 300
     )
-    ggsave("figures/fig3.pdf", g, width = 175, height = 205, units = "mm")
+    ggsave("figures/fig4.pdf", g, width = 175, height = 205, units = "mm")
   }))
 }
 
 # ==============================================================================================
-# fig4  SHAP attribution of prediction skill: RF dynamic
+# fig5  SHAP attribution of prediction skill: RF dynamic
 # ==============================================================================================
 #
-# How each variable moves RF dynamic's test-set skill in fig3's spatial distribution and global and
+# How each variable moves RF dynamic's test-set skill in fig4's spatial distribution and global and
 # regional trajectories, for total biomass. One panel per variable, with the five components as
 # rows, so a variable's contributions can be compared across components. The sediment variables
 # are the bottom row.
@@ -1045,14 +1144,14 @@ if (want(3)) {
 # functions.R, which states the formulas). Latitude and longitude are summed into one variable. A
 # positive point moves the predicted component toward the observed one, a negative point away, and
 # a component's twelve points, one per panel, add up to its skill. The x axis is the same in every
-# panel. The regions take fig1's colours.
+# panel. The regions take fig2's colours.
 #
 # Not drawn: the station trajectory, and the split of the bias, which is in percent of the observed
 # mean and cannot share the axis. The bias of every model is in the table written by 09.
 #
-# Output: figures/fig4.{png,pdf}
+# Output: figures/fig5.{png,pdf}
 
-if (want(4)) {
+if (want(5)) {
   invisible(local({
     COMPONENTS <- c(
       ab = "Spatial distribution",
@@ -1113,13 +1212,13 @@ if (want(4)) {
         plot.title = element_text(size = 10.5),
         plot.title.position = "plot"
       )
-    ggsave("figures/fig4.png", g, width = 180, height = 135, units = "mm", dpi = 300)
-    ggsave("figures/fig4.pdf", g, width = 180, height = 135, units = "mm")
+    ggsave("figures/fig5.png", g, width = 180, height = 135, units = "mm", dpi = 300)
+    ggsave("figures/fig5.pdf", g, width = 180, height = 135, units = "mm")
   }))
 }
 
 # ==============================================================================================
-# fig5  Trajectory predictions with all and with refined predictors: total biomass
+# fig6  Trajectory predictions with all and with refined predictors: total biomass
 # ==============================================================================================
 #
 # Three trajectories of total biomass, one row each:
@@ -1127,8 +1226,8 @@ if (want(4)) {
 #   DBO 1    the regional trajectory: that region's departure from the year effect
 #   DBO 2    as DBO 1
 #
-# TWO PREDICTIONS IN EACH PANEL: with all predictors (04, the models of fig3a; dashed, open points)
-# and with the refined predictors (06, the models of fig3b; solid gold). EACH IS THE MODEL THAT
+# TWO PREDICTIONS IN EACH PANEL: with all predictors (04, the models of fig4a; dashed, open points)
+# and with the refined predictors (06, the models of fig4b; solid gold). EACH IS THE MODEL THAT
 # WINS THAT CELL in its own line of analysis (best in the skill table), so the two can be different
 # models. The panel's label names both, each with its skill.
 # Currently, with all predictors, gam_dynamic for Global and rf_static for DBO 1 and DBO 2; with
@@ -1144,21 +1243,21 @@ if (want(4)) {
 # and the 2013 step that the trajectory view takes out.
 #
 # The decomposition is applied WITHIN EACH BLOCK, as the canonical analysis does, so the
-# trajectory column shows the same parts that fig3 scores. Each block is therefore centred on its
+# trajectory column shows the same parts that fig4 scores. Each block is therefore centred on its
 # own means, and the step at the boundary (the dashed rule) is not readable from the trajectory
 # column.
 #
 # The skill in a label is 1 - SSE/SS_obs on the plotted series over the test years (traj_skill()
-# in functions.R). It is close to fig3's but not equal: here each year's mean counts once, while
-# fig3 scores the same parts on every station-year.
+# in functions.R). It is close to fig4's but not equal: here each year's mean counts once, while
+# fig4 scores the same parts on every station-year.
 # The lines break at 2002, 2008 and 2010, which were dropped for missing environmental data, and
 # at 2009, when there was no SWL cruise.
 #
-# Output: figures/fig5.{png,pdf}
+# Output: figures/fig6.{png,pdf}
 
-if (want(5)) {
+if (want(6)) {
   invisible(local({
-    # the panels, and the fig3 cell each one shows
+    # the panels, and the fig4 cell each one shows
     ROWS <- tibble(
       panel = c("Global", "DBO 1", "DBO 2"),
       part = c("tr_global", "tr_1", "tr_2")
@@ -1251,7 +1350,7 @@ if (want(5)) {
         theme = theme(plot.title = element_text(size = 11))
       ) &
       theme(legend.position = "bottom", legend.margin = margin(0, 0, 0, 0))
-    ggsave("figures/fig5.png", g, width = 180, height = 180, units = "mm", dpi = 300)
-    ggsave("figures/fig5.pdf", g, width = 180, height = 180, units = "mm")
+    ggsave("figures/fig6.png", g, width = 180, height = 180, units = "mm", dpi = 300)
+    ggsave("figures/fig6.pdf", g, width = 180, height = 180, units = "mm")
   }))
 }

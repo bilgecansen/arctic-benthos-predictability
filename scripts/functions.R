@@ -6,8 +6,8 @@
 # Each sources this file, calls setup_env() once, passes its own response table to
 # fit_response(), and saves the results with save_response() and save_result(). The two
 # randomization tests (07, 07b) source it for the same models. Every number a figure shows is
-# computed here; 08_plot_figures.R and 09_make_table.R only read the saved tables, except for fig2's
-# made-up example, which 08 builds with toy_example().
+# computed here; 08_plot_figures.R and 09_make_table.R only read the saved tables, except for the
+# made-up examples of fig1 and fig3, which 08 builds with concept_example() and toy_example().
 #
 # FIVE MODELS. Three random forests and two hierarchical GAMs over the same predictors, so the
 # comparison is between model classes rather than between covariate sets:
@@ -87,7 +87,7 @@ MIN_TRAIN_YEARS <- 5
 MIN_TEST_YEARS <- 5
 
 DROP <- "Phosphate"
-# removed as well in the calibrated line of analysis (06, 07b, fig3b, fig5): integrated chl a, silt
+# removed as well in the calibrated line of analysis (06, 07b, fig4b, fig6): integrated chl a, silt
 # and clay, bottom temperature, silicate
 CAL_DROP <- c("integchla", "phigte5", "Temp", "Silicate")
 BU <- "breakup"
@@ -469,7 +469,7 @@ four_parts <- function(v, stn, year, reg) {
   )
 }
 
-# The six parts of fig3: the regional piece is split by region.
+# The six parts of fig4: the regional piece is split by region.
 PARTS <- c("ab", "tr_global", "tr_1", "tr_2", "tr_3", "st")
 
 # Picks one of the six parts out of the result of four_parts().
@@ -554,7 +554,7 @@ skill_of <- function(preds) {
     select(rung, model, part, n_taxa, SSE, SS_obs, skill)
 }
 
-# Marks the best model in each cell of fig3a: the one with the highest skill in that rung and
+# Marks the best model in each cell of fig4a: the one with the highest skill in that rung and
 # part.
 #
 # Inputs
@@ -619,9 +619,61 @@ bias_of <- function(preds) {
     })
 }
 
-# An illustrative example (fig2) -------------------------------------------------------
+# A conceptual example (fig1) ------------------------------------------------------------
 
-# The made-up numbers behind fig2, the workflow diagram. NOT DATA. Nine stations, three in each
+# The made-up numbers behind fig1: why spatiotemporal predictions can look good while site-level
+# predictions do not. NOT DATA. Nine sites spread along a gradient, 20 years each. The predictions
+# get each site's level about right but wiggle from year to year on their own; the observations
+# wiggle too, but within a site not with the predictions, so each site's regression line is
+# nearly flat (its slope is drawn close to zero) while all site-years together line up well.
+#
+# Inputs
+#   none (the random numbers are fixed with set.seed)
+# Output
+#   a list with three tibbles:
+#     points    one row per site and year: site (1-9, in order along the gradient), year, pred
+#               (the prediction) and obs (the observation)
+#     means     one row per site: site, and its mean pred and obs
+#     lines     one row per site: site, and the ends of its regression line of obs on pred, drawn
+#               over the middle 90% of its predictions (x, xend, y, yend)
+concept_example <- function() {
+  set.seed(4)
+  n_site <- 9
+  n_year <- 20
+  site_mean <- seq(1, 9, length.out = n_site) + rnorm(n_site, 0, 0.12)
+  site_slope <- rnorm(n_site, 0, 0.12)
+  points <- expand_grid(site = seq_len(n_site), year = seq_len(n_year)) %>%
+    mutate(
+      mu = site_mean[site],
+      wiggle = rnorm(n(), 0, 0.55),
+      pred = mu + rnorm(n_site, 0, 0.25)[site] + wiggle,
+      noise = rnorm(n(), 0, 0.75)
+    ) %>%
+    group_by(site) %>%
+    # within a site the observations' noise is made uncorrelated with the predictions, so each
+    # site's slope is the one drawn above
+    mutate(
+      noise = residuals(lm(noise ~ wiggle)),
+      obs = mu + noise + site_slope[site] * (wiggle - mean(wiggle))
+    ) %>%
+    ungroup()
+  means <- points %>%
+    group_by(site) %>%
+    summarise(pred = mean(pred), obs = mean(obs))
+  lines <- points %>%
+    group_by(site) %>%
+    group_modify(function(x, k) {
+      f <- coef(lm(obs ~ pred, data = x))
+      r <- quantile(x$pred, c(0.05, 0.95))
+      tibble(x = r[1], xend = r[2], y = f[1] + f[2] * r[1], yend = f[1] + f[2] * r[2])
+    }) %>%
+    ungroup()
+  list(points = select(points, site, year, pred, obs), means = means, lines = lines)
+}
+
+# An illustrative example (fig3) -------------------------------------------------------
+
+# The made-up numbers behind fig3, the workflow diagram. NOT DATA. Nine stations, three in each
 # of three regions, over nine training years and seven test years.
 #
 # PREDICTIONS. The observations of the test years are a grand mean plus a station effect, a year
@@ -744,9 +796,9 @@ toy_example <- function() {
 traj_skill <- function(o, p) 1 - sum((o - p)^2) / sum((o - mean(o))^2)
 
 # The observed and predicted trajectories of a single-series response (total biomass, richness),
-# for every model, as drawn in fig5. Observed in both blocks, predicted in the test block only.
-# Each block is decomposed on its own, as in skill_of(), so the series are the parts fig3 scores.
-# Their traj_skill() is close to fig3's skill but not equal: it scores yearly means, each year
+# for every model, as drawn in fig6. Observed in both blocks, predicted in the test block only.
+# Each block is decomposed on its own, as in skill_of(), so the series are the parts fig4 scores.
+# Their traj_skill() is close to fig4's skill but not equal: it scores yearly means, each year
 # once, where skill_of() scores every station-year.
 #
 # Inputs
@@ -842,7 +894,7 @@ trajectory_series <- function(d, col, resp, E, preds) {
 # TreeSHAP of rf_dynamic for every test row of a single-series response (total biomass): the same
 # forest fit_response() fits (same rows, terms, seed and trees), so p equals the saved prediction.
 # Background = the training rows. Each prediction splits exactly into a baseline plus one value
-# per feature, p = base + sum(phi). shap_attribution() turns them into the contributions of fig4.
+# per feature, p = base + sum(phi). shap_attribution() turns them into the contributions of fig5.
 #
 # Inputs
 #   d        the response table, one row per station, year and taxon, with columns
@@ -901,7 +953,7 @@ shap_rf <- function(d, col, resp, E) {
 
 # SHAP attribution of skill ------------------------------------------------------------
 
-# How each variable moves rf_dynamic's skill in each of the six parts, and its bias. fig4 draws the
+# How each variable moves rf_dynamic's skill in each of the six parts, and its bias. fig5 draws the
 # skill in every part but the station trajectory.
 # Each test prediction splits exactly into a baseline plus one SHAP value per variable,
 # p = base + sum_j phi_j, with latitude and longitude summed into one variable, Position. Every

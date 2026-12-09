@@ -1,11 +1,11 @@
-# 07  Randomization test of the fig3a cells above zero
+# 07  Randomization test of the fig4a cells above zero
 #
-# fig3a reports, for each response (family, class and total biomass, alpha richness) and each part
+# fig4a reports, for each response (family, class and total biomass, alpha richness) and each part
 # of the decomposition (spatial distribution; global, DBO 1, DBO 2 and DBO 3 trajectories;
 # station trajectory), the skill of the best of the five models. This tests those values against
 # models trained on randomized data.
 #
-# WHICH CELLS. Only cells whose best skill is above zero. fig3a draws the others faded.
+# WHICH CELLS. Only cells whose best skill is above zero. fig4a draws the others faded.
 #
 # RANDOMIZATION. The training response is shuffled among all the training rows, within each
 # taxon, across stations and years together, which breaks the link between environment and
